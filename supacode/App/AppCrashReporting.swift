@@ -31,6 +31,8 @@ enum AppCrashReporting {
     #else
       guard isEnabled(settings: settings, isDebugBuild: false) else { return }
       guard let configuration = Configuration(infoDictionary: infoDictionary) else { return }
+      // Sentry restores the SIGPIPE action it finds here after handling a crash (#964).
+      signal(SIGPIPE, SIG_IGN)
       SentrySDK.start { options in
         options.dsn = configuration.dsn
         options.tracesSampleRate = 1.0
