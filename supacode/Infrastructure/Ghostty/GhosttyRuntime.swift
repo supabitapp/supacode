@@ -3,7 +3,6 @@ import GhosttyKit
 import Sharing
 import SupacodeSettingsShared
 import SwiftUI
-import UniformTypeIdentifiers
 
 final class GhosttyRuntime {
   private static let logger = SupaLogger("Ghostty")
@@ -80,7 +79,7 @@ final class GhosttyRuntime {
           requested.append(String(cString: mime))
         }
         return GhosttyRuntime.readClipboardCallback(
-          userdata, location, state, wantsText: GhosttyClipboard.requestsPlainText(requested), list: list)
+          userdata, location, state, requested: requested, list: list)
       },
       confirm_read_clipboard_cb: { @Sendable userdata, confirm, state, request in
         GhosttyRuntime.confirmReadClipboardCallback(userdata, confirm, state, request)
@@ -362,7 +361,7 @@ final class GhosttyRuntime {
     _ userdata: UnsafeMutableRawPointer?,
     _ location: ghostty_clipboard_e,
     _ state: UnsafeMutableRawPointer?,
-    wantsText: Bool,
+    requested: [String],
     list: Bool
   ) -> ghostty_clipboard_read_result_e {
     let userdataBits = userdata.map { UInt(bitPattern: $0) }
@@ -370,13 +369,13 @@ final class GhosttyRuntime {
     if Thread.isMainThread {
       return MainActor.assumeIsolated {
         readClipboard(
-          userdataBits: userdataBits, location: location, stateBits: stateBits, wantsText: wantsText, list: list)
+          userdataBits: userdataBits, location: location, stateBits: stateBits, requested: requested, list: list)
       }
     }
     return DispatchQueue.main.sync {
       MainActor.assumeIsolated {
         readClipboard(
-          userdataBits: userdataBits, location: location, stateBits: stateBits, wantsText: wantsText, list: list)
+          userdataBits: userdataBits, location: location, stateBits: stateBits, requested: requested, list: list)
       }
     }
   }
@@ -391,7 +390,7 @@ final class GhosttyRuntime {
     let stateBits = state.map { UInt(bitPattern: $0) }
     // Copy the borrowed payload; completion runs after this call returns.
     let approves = GhosttyClipboard.approvesConfirmation(for: request)
-    let payload = approves ? confirm.map { GhosttyClipboard.ConfirmPayload($0.pointee) } : nil
+    let payload = approves ? confirm.map { GhosttyClipboard.ReadPayload($0.pointee) } : nil
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         if !approves { logger.info("Denied a Kitty clipboard request: no confirmation prompt yet.") }
@@ -492,7 +491,7 @@ final class GhosttyRuntime {
     userdataBits: UInt?,
     location: ghostty_clipboard_e,
     stateBits: UInt?,
-    wantsText: Bool,
+    requested: [String],
     list: Bool
   ) -> ghostty_clipboard_read_result_e {
     let userdata = userdataBits.flatMap { UnsafeMutableRawPointer(bitPattern: $0) }
@@ -502,20 +501,19 @@ final class GhosttyRuntime {
       logger.warning("Clipboard read dropped: surface is gone.")
       return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
     }
-    let pasteboardText = wantsText ? pasteboard.getOpinionatedStringContents() : nil
-    // A listing is metadata only: answer it from the declared types, never by reading contents.
-    let listsText = list && GhosttyClipboard.servesPlainText(pasteboard.types ?? [])
-    let plan = GhosttyClipboard.readPlan(
-      wantsText: wantsText, list: list, pasteboardText: pasteboardText, listsText: listsText)
-    guard plan.result == GHOSTTY_CLIPBOARD_READ_STARTED else { return plan.result }
-    completeClipboardRequest(surface, text: plan.text, available: plan.available, state: state, confirmed: false)
-    return plan.result
+    guard let payload = GhosttyClipboard.read(from: pasteboard, requested: requested, list: list) else {
+      return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+    }
+    payload.withUnsafeCompletion(confirmed: false) {
+      ghostty_surface_complete_clipboard_request(surface, $0, state)
+    }
+    return GHOSTTY_CLIPBOARD_READ_STARTED
   }
 
   private static func confirmReadClipboard(
     userdataBits: UInt?,
     stateBits: UInt?,
-    payload: GhosttyClipboard.ConfirmPayload?
+    payload: GhosttyClipboard.ReadPayload?
   ) {
     let userdata = userdataBits.flatMap { UnsafeMutableRawPointer(bitPattern: $0) }
     let state = stateBits.flatMap { UnsafeMutableRawPointer(bitPattern: $0) }
@@ -527,42 +525,8 @@ final class GhosttyRuntime {
       ghostty_surface_deny_clipboard_request(surface, state)
       return
     }
-    completeClipboardRequest(
-      surface, text: GhosttyClipboard.plainText(in: payload.contents), available: payload.available, state: state,
-      confirmed: true)
-  }
-
-  /// Completes a clipboard read with at most one `text/plain` representation.
-  private static func completeClipboardRequest(
-    _ surface: ghostty_surface_t,
-    text: String?,
-    available: [String],
-    state: UnsafeMutableRawPointer?,
-    confirmed: Bool
-  ) {
-    let availableStrings = available.compactMap { strdup($0) }
-    defer { availableStrings.forEach { free($0) } }
-    let availablePointers: [UnsafePointer<CChar>?] = availableStrings.map { UnsafePointer($0) }
-    // `utf8CString` keeps a terminator, so the buffer is never empty.
-    let bytes = (text ?? "").utf8CString
-    GhosttyClipboard.plainTextMime.withCString { mime in
-      bytes.withUnsafeBufferPointer { data in
-        let content = ghostty_clipboard_content_s(mime: mime, data: data.baseAddress, len: data.count - 1)
-        withUnsafePointer(to: content) { contentPointer in
-          availablePointers.withUnsafeBufferPointer { availableBuffer in
-            let hasText = text != nil
-            var complete = ghostty_clipboard_complete_s(
-              contents: hasText ? contentPointer : nil,
-              contents_len: hasText ? 1 : 0,
-              available: availableBuffer.baseAddress,
-              available_len: availableBuffer.count,
-              confirmed: confirmed,
-              remember: false
-            )
-            ghostty_surface_complete_clipboard_request(surface, &complete, state)
-          }
-        }
-      }
+    payload.withUnsafeCompletion(confirmed: true) {
+      ghostty_surface_complete_clipboard_request(surface, $0, state)
     }
   }
 
@@ -1062,168 +1026,5 @@ extension NSColor {
     let green = Double(ghostty.g) / 255
     let blue = Double(ghostty.b) / 255
     self.init(red: red, green: green, blue: blue, alpha: 1)
-  }
-}
-
-nonisolated extension NSPasteboard.PasteboardType {
-  init?(mimeType: String) {
-    switch mimeType {
-    case "text/plain":
-      self = .string
-      return
-    default:
-      break
-    }
-    guard let utType = UTType(mimeType: mimeType) else {
-      self.init(mimeType)
-      return
-    }
-    self.init(utType.identifier)
-  }
-}
-
-extension NSPasteboard {
-  private static let ghosttyEscapeCharacters = "\\ ()[]{}<>\"'`!#$&;|*?\t"
-
-  static func ghosttyEscape(_ str: String) -> String {
-    var result = str
-    for char in ghosttyEscapeCharacters {
-      result = result.replacing(String(char), with: "\\\(char)")
-    }
-    return result
-  }
-
-  static var ghosttySelection: NSPasteboard = {
-    NSPasteboard(name: .init("com.mitchellh.ghostty.selection"))
-  }()
-
-  func getOpinionatedStringContents() -> String? {
-    if let urls = readObjects(forClasses: [NSURL.self]) as? [URL],
-      urls.count > 0
-    {
-      return
-        urls
-        .map { $0.isFileURL ? Self.ghosttyEscape($0.path) : $0.absoluteString }
-        .joined(separator: " ")
-    }
-    return string(forType: .string)
-  }
-
-  static func ghostty(_ clipboard: ghostty_clipboard_e) -> NSPasteboard? {
-    switch clipboard {
-    case GHOSTTY_CLIPBOARD_STANDARD:
-      return Self.general
-    case GHOSTTY_CLIPBOARD_SELECTION:
-      return Self.ghosttySelection
-    default:
-      return nil
-    }
-  }
-}
-
-/// Pure clipboard decisions behind the Ghostty runtime callbacks.
-nonisolated enum GhosttyClipboard {
-  /// The only representation reads serve; paste and OSC 52 request it.
-  static let plainTextMime = "text/plain"
-  /// Ghostty's text aliases (`terminal.clipboard.isTextMime`).
-  static let textMimes: Set<String> = ["text/plain", "text/plain;charset=utf-8", "UTF8_STRING", "TEXT", "STRING"]
-
-  /// One owned clipboard representation, copied out of Ghostty's borrowed buffer.
-  struct Item: Equatable, Sendable {
-    let mime: String
-    let data: Data
-  }
-
-  struct ConfirmPayload: Equatable, Sendable {
-    let contents: [Item]
-    let available: [String]
-  }
-
-  struct ReadPlan: Equatable {
-    let result: ghostty_clipboard_read_result_e
-    let text: String?
-    let available: [String]
-  }
-
-  enum PasteboardValue: Equatable {
-    case string(String)
-    case data(Data)
-  }
-
-  static func requestsPlainText(_ mimes: [String]) -> Bool {
-    mimes.contains(plainTextMime)
-  }
-
-  /// Lossy on purpose: untrusted bytes (OSC 52) must never empty the clipboard.
-  static func text(from data: Data) -> String {
-    // swiftlint:disable:next optional_data_string_conversion
-    String(decoding: data, as: UTF8.self)
-  }
-
-  /// Completing is only valid alongside `READ_STARTED`; any other result frees the request.
-  /// Listings name only what reads can serve, so a listed type is never answered empty.
-  static func readPlan(wantsText: Bool, list: Bool, pasteboardText: String?, listsText: Bool) -> ReadPlan {
-    let text = wantsText ? pasteboardText : nil
-    guard text != nil || list else {
-      return ReadPlan(result: GHOSTTY_CLIPBOARD_READ_UNAVAILABLE, text: nil, available: [])
-    }
-    let available = list && listsText ? [plainTextMime] : []
-    return ReadPlan(result: GHOSTTY_CLIPBOARD_READ_STARTED, text: text, available: available)
-  }
-
-  /// Whether the declared types yield `text/plain` reads: strings, or URLs pasted as text.
-  static func servesPlainText(_ types: [NSPasteboard.PasteboardType]) -> Bool {
-    types.contains(.string) || types.contains(.fileURL) || types.contains(.URL)
-  }
-
-  /// Kitty clipboard requests (OSC 5522) are denied until a confirmation prompt exists.
-  static func approvesConfirmation(for request: ghostty_clipboard_request_e) -> Bool {
-    request != GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ && request != GHOSTTY_CLIPBOARD_REQUEST_KITTY_WRITE
-  }
-
-  static func plainText(in items: [Item]) -> String? {
-    items.first { $0.mime == plainTextMime }.map { text(from: $0.data) }
-  }
-
-  /// One write per pasteboard type: text aliases collapse onto the string type, the rest keep their bytes.
-  typealias PasteboardWrite = (type: NSPasteboard.PasteboardType, value: PasteboardValue)
-
-  static func pasteboardWrites(_ items: [Item]) -> [PasteboardWrite] {
-    var writes: [PasteboardWrite] = []
-    var seen: Set<NSPasteboard.PasteboardType> = []
-    for item in items {
-      let isText = textMimes.contains(item.mime)
-      guard let type = isText ? .string : NSPasteboard.PasteboardType(mimeType: item.mime) else { continue }
-      // Plain text outside the UTF-8 aliases (e.g. UTF-16) would land raw where readers expect UTF-8.
-      if !isText, UTType(type.rawValue)?.conforms(to: .plainText) == true { continue }
-      guard seen.insert(type).inserted else { continue }
-      writes.append((type: type, value: isText ? .string(text(from: item.data)) : .data(item.data)))
-    }
-    return writes
-  }
-}
-
-nonisolated extension GhosttyClipboard.Item {
-  /// Copies one representation out of Ghostty's borrowed buffer.
-  init?(_ content: ghostty_clipboard_content_s) {
-    guard let mime = content.mime else { return nil }
-    self.init(mime: String(cString: mime), data: content.data.map { Data(bytes: $0, count: content.len) } ?? Data())
-  }
-}
-
-nonisolated extension GhosttyClipboard.ConfirmPayload {
-  /// Copies a confirmation out of Ghostty's borrowed buffers.
-  init(_ confirm: ghostty_clipboard_confirm_s) {
-    var contents: [GhosttyClipboard.Item] = []
-    for index in 0..<confirm.contents_len {
-      guard let item = confirm.contents.flatMap({ GhosttyClipboard.Item($0[index]) }) else { continue }
-      contents.append(item)
-    }
-    var available: [String] = []
-    for index in 0..<confirm.available_len {
-      guard let mime = confirm.available?[index] else { continue }
-      available.append(String(cString: mime))
-    }
-    self.init(contents: contents, available: available)
   }
 }
