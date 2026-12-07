@@ -193,6 +193,7 @@ fi
 rm -f "${ghostty_fingerprint_path}"
 cd "${ghostty_dir}"
 zig_version="$(awk -F'"' '/\.minimum_zig_version[[:space:]]*=/ { print $2; exit }' build.zig.zon)"
+: "${zig_version:?missing minimum_zig_version in $PWD/build.zig.zon}"
 export ZIG_LOCAL_CACHE_DIR="${ghostty_local_cache_dir}" ZIG_GLOBAL_CACHE_DIR="${ghostty_global_cache_dir}"
 mise exec "zig@${zig_version}" -- zig build -Doptimize=ReleaseFast -Demit-xcframework=true -Demit-macos-app=false -Dsentry=false --prefix "${ghostty_build_root}"
 rsync -a --delete "${ghostty_dir}/macos/GhosttyKit.xcframework/" "${xcframework_path}/"
