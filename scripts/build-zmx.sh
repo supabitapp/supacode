@@ -186,6 +186,7 @@ cd "${zmx_dir}"
 
 zig_version="$(awk -F'"' '/\.minimum_zig_version[[:space:]]*=/ { print $2; exit }' build.zig.zon)"
 : "${zig_version:?missing minimum_zig_version in $PWD/build.zig.zon}"
+zig_bin="$(mise which --tool "zig@${zig_version}" zig)"
 export ZIG_GLOBAL_CACHE_DIR="${zmx_global_cache_dir}"
 
 slice_paths=()
@@ -193,7 +194,7 @@ for target in "${zmx_targets[@]}"; do
   slice_prefix="${zmx_build_root}/slices/${target}"
   export ZIG_LOCAL_CACHE_DIR="${slice_prefix}/.zig-cache"
   slice_binary="${slice_prefix}/bin/zmx"
-  mise exec "zig@${zig_version}" -- zig build \
+  "${zig_bin}" build \
     -Doptimize=ReleaseSafe \
     -Dtarget="${target}" \
     --prefix "${slice_prefix}"
