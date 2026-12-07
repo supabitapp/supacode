@@ -31,30 +31,46 @@ enum AppCrashReporting {
     #else
       guard isEnabled(settings: settings, isDebugBuild: false) else { return }
       guard let configuration = Configuration(infoDictionary: infoDictionary) else { return }
-      let sentryExceptions = exception_mask_t(
-        EXC_MASK_BAD_ACCESS | EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_SOFTWARE
-          | EXC_MASK_BREAKPOINT)
-      var count = mach_msg_type_number_t(EXC_TYPES_COUNT)
-      var masks = [exception_mask_t](repeating: 0, count: Int(count))
-      var ports = [mach_port_t](repeating: 0, count: Int(count))
-      var behaviors = [exception_behavior_t](repeating: 0, count: Int(count))
-      var flavors = [thread_state_flavor_t](repeating: 0, count: Int(count))
-      task_get_exception_ports(
-        mach_task_self_, sentryExceptions, &masks, &count, &ports, &behaviors, &flavors)
       // Sentry restores the SIGPIPE action it finds here after handling a crash (#964).
       signal(SIGPIPE, SIG_IGN)
-      SentrySDK.start { options in
-        options.dsn = configuration.dsn
-        options.tracesSampleRate = 1.0
-        options.enableAppHangTracking = false
-      }
-      // Child processes inherit task exception ports. Sentry reports an exception from any of
-      // them as our crash and then stops crash reporting (#970). Putting back the ports Sentry
-      // replaced leaves our own crashes to its signal handlers, which exec resets.
-      for index in 0..<Int(count) {
-        task_set_exception_ports(
-          mach_task_self_, masks[index], ports[index], behaviors[index], flavors[index])
+      // Children inherit Sentry's exception ports, and Sentry reports their crashes as ours (#970).
+      withTaskExceptionPortsRestored {
+        SentrySDK.start { options in
+          options.dsn = configuration.dsn
+          options.tracesSampleRate = 1.0
+          options.enableAppHangTracking = false
+        }
       }
     #endif
+  }
+
+  private static let logger = SupaLogger("CrashReporting")
+
+  private static func withTaskExceptionPortsRestored(_ body: () -> Void) {
+    let crashExceptions = exception_mask_t(
+      EXC_MASK_BAD_ACCESS | EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_SOFTWARE
+        | EXC_MASK_BREAKPOINT)
+    var count = mach_msg_type_number_t(EXC_TYPES_COUNT)
+    var masks = [exception_mask_t](repeating: 0, count: Int(count))
+    var ports = [mach_port_t](repeating: 0, count: Int(count))
+    var behaviors = [exception_behavior_t](repeating: 0, count: Int(count))
+    var flavors = [thread_state_flavor_t](repeating: 0, count: Int(count))
+    let saved = task_get_exception_ports(
+      mach_task_self_, crashExceptions, &masks, &count, &ports, &behaviors, &flavors)
+    body()
+    guard saved == KERN_SUCCESS else {
+      logger.error("task_get_exception_ports failed with \(saved); exception ports not restored.")
+      return
+    }
+    for index in 0..<Int(count) {
+      let restored = task_set_exception_ports(
+        mach_task_self_, masks[index], ports[index], behaviors[index], flavors[index])
+      if restored != KERN_SUCCESS {
+        logger.error("task_set_exception_ports failed with \(restored) for mask \(masks[index]).")
+      }
+      if ports[index] != mach_port_t(MACH_PORT_NULL) {
+        mach_port_deallocate(mach_task_self_, ports[index])
+      }
+    }
   }
 }
