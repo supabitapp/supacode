@@ -1,5 +1,5 @@
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 275e688c2..9c685ddd5 100644
+index a74725b46..92edebac3 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
 @@ -720,6 +720,38 @@ typedef struct {
@@ -58,10 +58,10 @@ index 275e688c2..9c685ddd5 100644
    ghostty_action_set_title_s set_tab_title;
    ghostty_action_prompt_title_e prompt_title;
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 75d4c7b0f..61c5f1159 100644
+index 24e8eda46..fb9543d57 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -1153,6 +1153,16 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
+@@ -1186,6 +1186,16 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
              };
          },
  
@@ -79,7 +79,7 @@ index 75d4c7b0f..61c5f1159 100644
              _ = self.rt_app.performAction(
                  .{ .surface = self },
 diff --git a/src/apprt/action.zig b/src/apprt/action.zig
-index 0b2db578e..076ee4575 100644
+index 3c7249755..175f07d34 100644
 --- a/src/apprt/action.zig
 +++ b/src/apprt/action.zig
 @@ -368,6 +368,10 @@ pub const Action = union(Key) {
@@ -224,18 +224,18 @@ index 0b2db578e..076ee4575 100644
 +    test "State.init maps every parser state" {
 +        const testing = std.testing;
 +        const Parsed = terminal.osc.Command.ProgramStatus.State;
-+        inline for (@typeInfo(Parsed).@"enum".fields) |field| {
-+            const mapped = State.init(@field(Parsed, field.name));
-+            try testing.expectEqualStrings(field.name, @tagName(mapped));
++        inline for (@typeInfo(Parsed).@"enum".field_names) |name| {
++            const mapped = State.init(@field(Parsed, name));
++            try testing.expectEqualStrings(name, @tagName(mapped));
 +        }
 +    }
 +
 +    test "Kind.init maps every parser kind and null" {
 +        const testing = std.testing;
 +        const Parsed = terminal.osc.Command.ProgramStatus.Kind;
-+        inline for (@typeInfo(Parsed).@"enum".fields) |field| {
-+            const mapped = Kind.init(@field(Parsed, field.name));
-+            try testing.expectEqualStrings(field.name, @tagName(mapped));
++        inline for (@typeInfo(Parsed).@"enum".field_names) |name| {
++            const mapped = Kind.init(@field(Parsed, name));
++            try testing.expectEqualStrings(name, @tagName(mapped));
 +        }
 +        try testing.expectEqual(Kind.none, Kind.init(null));
 +    }
@@ -245,7 +245,7 @@ index 0b2db578e..076ee4575 100644
      trigger: input.Trigger,
      end,
 diff --git a/src/apprt/surface.zig b/src/apprt/surface.zig
-index 5b5b0d4a7..f58cfe6f5 100644
+index 5b5b0d4a7..44163e50f 100644
 --- a/src/apprt/surface.zig
 +++ b/src/apprt/surface.zig
 @@ -57,6 +57,63 @@ pub const Message = union(enum) {
@@ -323,7 +323,7 @@ index 5b5b0d4a7..f58cfe6f5 100644
      /// OSC 3008 hierarchical context signal (UAPI spec).
      context_signal: struct {
          /// The signalled action: 0 = start, 1 = end.
-@@ -336,3 +397,90 @@ test "copyUtf8Z preserves UTF-8 that fits" {
+@@ -336,3 +397,91 @@ test "copyUtf8Z preserves UTF-8 that fits" {
  
      try std.testing.expectEqualStrings("abcЯ", std.mem.sliceTo(&dst, 0));
  }
@@ -390,35 +390,36 @@ index 5b5b0d4a7..f58cfe6f5 100644
 +    const limits = terminal.osc.program_status;
 +    const alloc = testing.allocator;
 +
-+    const msg_text = "m" ** limits.max_msg_bytes;
-+    const title_text = "t" ** limits.max_title_bytes;
++    const msg_text: [limits.max_msg_bytes]u8 = @splat('m');
++    const title_text: [limits.max_title_bytes]u8 = @splat('t');
 +    const encoder = std.base64.standard.Encoder;
 +    var msg_b64: [encoder.calcSize(msg_text.len)]u8 = undefined;
 +    var title_b64: [encoder.calcSize(title_text.len)]u8 = undefined;
-+    const app = "a" ** limits.max_app_bytes;
-+    const segment = "s" ** limits.max_id_segment_bytes;
-+    const id = segment ++ "/" ++ segment ++ "/" ++ segment ++ "/" ++ "s" ** 29;
++    const app: [limits.max_app_bytes]u8 = @splat('a');
++    const segment: [limits.max_id_segment_bytes]u8 = @splat('s');
++    const tail: [29]u8 = @splat('s');
++    const id = segment ++ "/" ++ segment ++ "/" ++ segment ++ "/" ++ tail;
 +    comptime std.debug.assert(id.len == limits.max_id_bytes);
 +
-+    const body = try std.fmt.allocPrint(alloc, "state=working:id={s}:app={s}:title={s}:msg={s}", .{
++    const body = try alloc.print("state=working:id={s}:app={s}:title={s}:msg={s}", .{
 +        id,
 +        app,
-+        encoder.encode(&title_b64, title_text),
-+        encoder.encode(&msg_b64, msg_text),
++        encoder.encode(&title_b64, &title_text),
++        encoder.encode(&msg_b64, &msg_text),
 +    });
 +    defer alloc.free(body);
 +
 +    const action = (try testProgramStatus(body)).action();
 +    try testing.expectEqualStrings(id, action.id);
-+    try testing.expectEqualStrings(app, action.app);
-+    try testing.expectEqualStrings(title_text, action.title);
-+    try testing.expectEqualStrings(msg_text, action.msg);
++    try testing.expectEqualStrings(&app, action.app);
++    try testing.expectEqualStrings(&title_text, action.title);
++    try testing.expectEqualStrings(&msg_text, action.msg);
 +}
 diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
-index ca9fd5431..360864f40 100644
+index 2953ce070..2e92bd4ac 100644
 --- a/src/termio/stream_handler.zig
 +++ b/src/termio/stream_handler.zig
-@@ -350,6 +350,7 @@ pub const StreamHandler = struct {
+@@ -346,6 +346,7 @@ pub const StreamHandler = struct {
              .show_desktop_notification => try self.showDesktopNotification(value.title, value.body),
              .context_signal => try self.handleContextSignal(value.action, value.id, value.metadata),
              .progress_report => self.progressReport(value),
@@ -426,7 +427,7 @@ index ca9fd5431..360864f40 100644
              .start_hyperlink => try self.startHyperlink(value.uri, value.id),
              .clipboard_contents => try self.clipboardContents(value.kind, value.data),
              .semantic_prompt => try self.semanticPrompt(value),
-@@ -390,7 +391,6 @@ pub const StreamHandler = struct {
+@@ -386,7 +387,6 @@ pub const StreamHandler = struct {
              .title_pop,
              .kitty_dnd,
              .osc_unknown,
@@ -434,7 +435,7 @@ index ca9fd5431..360864f40 100644
              => {},
          }
      }
-@@ -1964,6 +1964,28 @@ pub const StreamHandler = struct {
+@@ -1983,6 +1983,28 @@ pub const StreamHandler = struct {
      fn progressReport(self: *StreamHandler, report: terminal.osc.Command.ProgressReport) void {
          self.surfaceMessageWriter(.{ .progress_report = report });
      }
@@ -463,7 +464,7 @@ index ca9fd5431..360864f40 100644
  };
  
  test "kitty clipboard read: targets-only never consumes a one-time grant" {
-@@ -2040,3 +2062,40 @@ test "kitty clipboard write: oversized text replies EFBIG" {
+@@ -2059,3 +2081,40 @@ test "kitty clipboard write: oversized text replies EFBIG" {
      // forwarded to the macOS clipboard path.
      try testing.expect(mailbox.spsc.queue.pop(global.io()) == null);
  }
