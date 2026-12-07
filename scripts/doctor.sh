@@ -94,7 +94,10 @@ fi
 # 6. pinned mise tools
 if has_mise; then
   missing_tools=()
-  for tool in zig tuist swiftlint xcbeautify swift-format; do
+  if [ -n "$("${mise_bin}" ls --missing --no-header zig)" ]; then
+    missing_tools+=("zig")
+  fi
+  for tool in tuist swiftlint xcbeautify swift-format; do
     "${mise_bin}" which "${tool}" >/dev/null 2>&1 || missing_tools+=("${tool}")
   done
   if [ "${#missing_tools[@]}" -eq 0 ]; then

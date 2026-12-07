@@ -184,17 +184,20 @@ fi
 rm -f "${zmx_fingerprint_path}"
 cd "${zmx_dir}"
 
+zig_version="$(awk -F'"' '/\.minimum_zig_version[[:space:]]*=/ { print $2; exit }' build.zig.zon)"
+: "${zig_version:?missing minimum_zig_version in $PWD/build.zig.zon}"
+zig_bin="$(mise which --tool "zig@${zig_version}" zig)"
+export ZIG_GLOBAL_CACHE_DIR="${zmx_global_cache_dir}"
+
 slice_paths=()
 for target in "${zmx_targets[@]}"; do
   slice_prefix="${zmx_build_root}/slices/${target}"
-  slice_cache="${slice_prefix}/.zig-cache"
+  export ZIG_LOCAL_CACHE_DIR="${slice_prefix}/.zig-cache"
   slice_binary="${slice_prefix}/bin/zmx"
-  mise exec -- zig build \
+  "${zig_bin}" build \
     -Doptimize=ReleaseSafe \
     -Dtarget="${target}" \
-    --prefix "${slice_prefix}" \
-    --cache-dir "${slice_cache}" \
-    --global-cache-dir "${zmx_global_cache_dir}"
+    --prefix "${slice_prefix}"
   if [ ! -x "${slice_binary}" ]; then
     echo "error: zmx build produced no binary at ${slice_binary} for target ${target}" >&2
     exit 1
