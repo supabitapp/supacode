@@ -69,8 +69,8 @@ other_instances() {
   done
 }
 
-domain_exists() {
-  defaults domains | tr ',' '\n' | sed 's/^ *//' | grep -qx "$DOMAIN"
+is_plist_dict() {
+  [ "$(plutil -p "$1" 2>/dev/null | head -1)" = "{" ]
 }
 
 acquire_lock() {
@@ -176,12 +176,8 @@ cmd_launch() {
   LAUNCHED=0
   trap '[ "$LAUNCHED" = 1 ] || { echo "supacode-verify: launch failed; tearing down run '"$run"'" >&2; cmd_teardown "'"$run"'" >&2 || true; }' EXIT
 
-  if domain_exists; then
-    defaults export "$DOMAIN" "$evidence/defaults-before.plist" || die "could not back up $DOMAIN"
-    echo present >"$evidence/defaults-before.status"
-  else
-    echo absent >"$evidence/defaults-before.status"
-  fi
+  defaults export "$DOMAIN" "$evidence/defaults-before.plist" && is_plist_dict "$evidence/defaults-before.plist" ||
+    die "could not back up $DOMAIN"
   snapshot_agent_files "$evidence"
 
   local seed="$state/seed-repo"
@@ -349,12 +345,21 @@ cmd_teardown() {
   others="$(other_instances)"
   if [ -n "$others" ]; then
     echo "supacode-verify: Supacode pids $(echo "$others" | tr '\n' ' ')are running; left $DOMAIN untouched. Restore by hand from $EVIDENCE/defaults-before.plist" >&2
+    status=1
   else
-    case "$(cat "$EVIDENCE/defaults-before.status" 2>/dev/null)" in
-      present) defaults import "$DOMAIN" "$EVIDENCE/defaults-before.plist" ;;
-      absent) defaults delete "$DOMAIN" >/dev/null 2>&1 || true ;;
-      *) echo "supacode-verify: no defaults backup status for run $RUN_ID; left $DOMAIN untouched" >&2; status=1 ;;
-    esac
+    if is_plist_dict "$EVIDENCE/defaults-before.plist"; then
+      defaults delete "$DOMAIN" >/dev/null 2>&1 || true
+      if ! defaults import "$DOMAIN" "$EVIDENCE/defaults-before.plist"; then
+        echo "supacode-verify: could not import $EVIDENCE/defaults-before.plist into $DOMAIN; restore it by hand" >&2
+        status=1
+      elif ! defaults export "$DOMAIN" - | diff -q - <(plutil -convert xml1 -o - "$EVIDENCE/defaults-before.plist") >/dev/null; then
+        echo "supacode-verify: $DOMAIN does not match $EVIDENCE/defaults-before.plist after restore" >&2
+        status=1
+      fi
+    else
+      echo "supacode-verify: no valid defaults snapshot for run $RUN_ID; left $DOMAIN untouched" >&2
+      status=1
+    fi
   fi
   check_agent_files || status=1
   git -C "$SEED_REPO" worktree list --porcelain 2>/dev/null >"$EVIDENCE/worktrees-at-teardown.txt" || true
