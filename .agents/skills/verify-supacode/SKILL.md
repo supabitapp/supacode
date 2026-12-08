@@ -131,7 +131,7 @@ Artifacts go to `<repo>/.build/verify-supacode/<run>/`. The directory is gitigno
 - `$S shot <run> <name> [window]` writes `<name>.png`. It captures the main window by default, and any window id you pass must belong to the run's pid.
 - `cli.log` holds every CLI call with its output and exit code.
 - `app.log` holds app stdout and stderr. It is usually empty, because SupaLogger output is buffered.
-- `launch-repo-open.txt`, `defaults-before.status`, `defaults-before.plist` (only when the status is `present`), `zmx-sessions-killed.txt`, and `worktrees-at-teardown.txt` are written by the helper.
+- `launch-repo-open.txt`, `defaults-before.status`, `defaults-before.plist`, `zmx-sessions-killed.txt`, and `worktrees-at-teardown.txt` are written by the helper.
 
 These are the proof standards:
 
@@ -151,13 +151,13 @@ Teardown works in this order:
 1. Checks that the pid still runs this checkout's binary, then sends SIGTERM, and SIGKILL after 10 seconds.
 2. Kills each zmx session listed in this run's `ZMX_DIR` and waits for its `zmx attach` process to exit.
 3. Removes the socket.
-4. Restores the defaults domain from `defaults-before.plist`, or deletes the domain if it did not exist before. Launch records which case applied in `defaults-before.status` (`present` or `absent`), and writes `defaults-before.plist` only for `present`. When another Supacode is running at that point, it skips the restore, leaves the domain alone, and prints the backup path. That path exists only when the status is `present`.
+4. Replaces the defaults domain with `defaults-before.plist`. Launch always exports that snapshot through cfprefsd, and records `present` in `defaults-before.status` when it has keys or `absent` when it is empty. For `present`, teardown deletes the domain before importing the snapshot, because `defaults import` merges and would keep keys the run added. For `absent`, it deletes the domain. In both cases teardown re-exports the domain, and it exits non-zero when the result differs from the snapshot. When another Supacode is running at that point, it skips the restore, leaves the domain alone, and prints the backup path.
 5. Checks agent integration files against the launch snapshot, as described under Isolation.
 6. Deletes `/tmp/sv-<run>` and releases the lock.
 
 Teardown exits non-zero when it could not restore something. The stderr message names the file to review.
 
-It never kills by process name. The evidence dir stays. Run teardown after every failed attempt too. To confirm the restore when `defaults-before.status` is `present`, run `defaults export app.supabit.supacode - | diff - <(plutil -convert xml1 -o - $EVIDENCE/defaults-before.plist)`. When it is `absent`, `defaults read app.supabit.supacode` must either print an empty dict or report that the domain does not exist. Any other result means the restore failed. macOS can keep an empty domain listed after the delete, and that is harmless.
+It never kills by process name. The evidence dir stays. Run teardown after every failed attempt too. To confirm the restore by hand, run `defaults export app.supabit.supacode - | diff - <(plutil -convert xml1 -o - $EVIDENCE/defaults-before.plist)`. It must print nothing in both cases. macOS can keep an empty domain listed after the delete, and that is harmless.
 
 ## Feature map
 

@@ -69,8 +69,8 @@ other_instances() {
   done
 }
 
-domain_exists() {
-  defaults domains | tr ',' '\n' | sed 's/^ *//' | grep -qx "$DOMAIN"
+snapshot_is_empty() {
+  [ "$(plutil -p "$1")" = "$(printf '{\n}')" ]
 }
 
 acquire_lock() {
@@ -176,11 +176,11 @@ cmd_launch() {
   LAUNCHED=0
   trap '[ "$LAUNCHED" = 1 ] || { echo "supacode-verify: launch failed; tearing down run '"$run"'" >&2; cmd_teardown "'"$run"'" >&2 || true; }' EXIT
 
-  if domain_exists; then
-    defaults export "$DOMAIN" "$evidence/defaults-before.plist" || die "could not back up $DOMAIN"
-    echo present >"$evidence/defaults-before.status"
-  else
+  defaults export "$DOMAIN" "$evidence/defaults-before.plist" || die "could not back up $DOMAIN"
+  if snapshot_is_empty "$evidence/defaults-before.plist"; then
     echo absent >"$evidence/defaults-before.status"
+  else
+    echo present >"$evidence/defaults-before.status"
   fi
   snapshot_agent_files "$evidence"
 
@@ -351,8 +351,22 @@ cmd_teardown() {
     echo "supacode-verify: Supacode pids $(echo "$others" | tr '\n' ' ')are running; left $DOMAIN untouched. Restore by hand from $EVIDENCE/defaults-before.plist" >&2
   else
     case "$(cat "$EVIDENCE/defaults-before.status" 2>/dev/null)" in
-      present) defaults import "$DOMAIN" "$EVIDENCE/defaults-before.plist" ;;
-      absent) defaults delete "$DOMAIN" >/dev/null 2>&1 || true ;;
+      present)
+        defaults delete "$DOMAIN" >/dev/null 2>&1 || true
+        defaults import "$DOMAIN" "$EVIDENCE/defaults-before.plist"
+        if ! defaults export "$DOMAIN" - | diff -q - <(plutil -convert xml1 -o - "$EVIDENCE/defaults-before.plist") >/dev/null; then
+          echo "supacode-verify: $DOMAIN does not match $EVIDENCE/defaults-before.plist after restore" >&2
+          status=1
+        fi
+        ;;
+      absent)
+        defaults delete "$DOMAIN" >/dev/null 2>&1 || true
+        defaults export "$DOMAIN" "$EVIDENCE/defaults-after.plist"
+        if ! snapshot_is_empty "$EVIDENCE/defaults-after.plist"; then
+          echo "supacode-verify: $DOMAIN still has keys after restore" >&2
+          status=1
+        fi
+        ;;
       *) echo "supacode-verify: no defaults backup status for run $RUN_ID; left $DOMAIN untouched" >&2; status=1 ;;
     esac
   fi
