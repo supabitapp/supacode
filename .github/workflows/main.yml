@@ -359,8 +359,10 @@ jobs:
     if: needs.check.outputs.should_skip != 'true'
     steps:
       - parallel:
-          - name: Install sentry-cli
-            run: curl -sL https://sentry.io/get-cli/ | sh
+          - name: Install Sentry CLI
+            run: |
+              curl -fsSL https://github.com/getsentry/toolkit/releases/download/cli@4.6.0/sentry-linux-x64.gz | gunzip > sentry
+              chmod +x sentry
           - uses: actions/download-artifact@v7
             with:
               name: dsyms
@@ -370,7 +372,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: supabit
           SENTRY_PROJECT: supacode
-        run: sentry-cli debug-files upload --include-sources dsyms
+        run: ./sentry debug-files upload --include-sources dsyms
 
   # Stable release: reuses the SAME notarized binaries build produced (no second
   # archive or notarization) and publishes them with auto-generated notes.
