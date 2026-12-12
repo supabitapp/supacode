@@ -31,34 +31,28 @@ diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
              .cursor_pos = .{ .x = -1, .y = -1 },
          };
 
-@@ -612,8 +614,9 @@
+@@ -612,6 +614,10 @@
              config.@"wait-after-command" = true;
          }
 
--        // Initialize our surface right away. We're given a view that is
--        // ready to use.
 +        const original_font_size = config.@"font-size";
-+        if (opts.font_size != 0) config.@"font-size" = opts.font_size;
++        const override_font_size = opts.font_size != 0 and opts.font_size != original_font_size;
++        if (override_font_size) config.@"font-size" = opts.font_size;
 +
+         // Initialize our surface right away. We're given a view that is
+         // ready to use.
          try self.core_surface.init(
-             app.core_app.alloc,
-             &config,
-@@ -621,14 +624,10 @@
-             app,
-             self,
+@@ -623,10 +629,8 @@
          );
--        errdefer self.core_surface.deinit();
--
+         errdefer self.core_surface.deinit();
+
 -        // If our options requested a specific font-size, set that.
 -        if (opts.font_size != 0) {
 -            var font_size = self.core_surface.font_size;
 -            font_size.points = opts.font_size;
 -            try self.core_surface.setFontSize(font_size);
--        }
-+        if (opts.font_size != 0 and opts.font_size != original_font_size) {
++        if (override_font_size) {
 +            self.core_surface.config.original_font_size = original_font_size;
 +            self.core_surface.font_size_adjusted = true;
-+        }
+         }
      }
-
-     pub fn deinit(self: *Surface) void {
