@@ -87,17 +87,11 @@ final class GhosttySurfaceView: NSView, Identifiable {
   /// self-managing surfaces (blocking-script runners) that emit their own OSC
   /// sequences and must not have Ghostty's integration injected.
   private let disableShellIntegration: Bool
-  private let fontSize: Float32
-  // Display scale carried from creation-time geometry, authoritative until the
-  // view joins a window.
-  private let initialScale: CGFloat
   // The scale last pushed to the terminal core; the frozen grid must record
   // this one, since the applied backing size was measured under it.
   private var appliedContentScale: CGFloat
   private let context: ghostty_surface_context_e
   private var trackingArea: NSTrackingArea?
-  // Only ever holds sizes actually pushed to ghostty_surface_set_size; a rejected
-  // degenerate size must be re-evaluated on the next layout pass.
   private var lastAppliedBackingSize: CGSize = .zero
   private var lastPerformKeyEvent: TimeInterval?
   private var currentCursor: NSCursor = .iBeam
@@ -256,8 +250,6 @@ final class GhosttySurfaceView: NSView, Identifiable {
     self.id = id
     self.runtime = runtime
     self.bridge = GhosttySurfaceBridge()
-    self.fontSize = fontSize ?? 0
-    self.initialScale = initialGeometry.scale
     self.appliedContentScale = initialGeometry.scale
     self.context = context
     self.environmentVariables = environmentVariables
@@ -281,13 +273,14 @@ final class GhosttySurfaceView: NSView, Identifiable {
     } else {
       initialInputCString = nil
     }
-    // Off-window backing conversion is 1x, so a point frame equal to the intended
-    // pixel size makes ghostty_surface_new spawn the PTY at an honest grid (#780).
     super.init(frame: NSRect(origin: .zero, size: initialGeometry.pixelSize))
     wantsLayer = true
     bridge.surfaceView = self
-    createSurface()
+    createSurface(geometry: initialGeometry, fontSize: fontSize)
     if let surface {
+      if !acceptBackingSize(initialGeometry.pixelSize, for: surface) {
+        setSurfaceSize(ContentGeometry.fallback.pixelSize, for: surface)
+      }
       surfaceRef = runtime.registerSurface(surface)
     }
     registerForDraggedTypes(Array(Self.dropTypes))
@@ -1006,11 +999,13 @@ final class GhosttySurfaceView: NSView, Identifiable {
   }
 
   func updateSurfaceSize(contentSize: CGSize? = nil) {
-    guard let surface else { return }
-    // Off-window backing conversion is 1x; re-measuring a detached view would
-    // halve the applied size and poison the hibernation freeze.
-    guard window != nil || !hasBeenInWindow else { return }
+    guard let surface, window != nil else { return }
     let backingSize = convertToBacking(contentSize ?? bounds.size)
+    guard acceptBackingSize(backingSize, for: surface) else { return }
+    setSurfaceSize(backingSize, for: surface)
+  }
+
+  private func acceptBackingSize(_ backingSize: CGSize, for surface: ghostty_surface_t) -> Bool {
     let currentSize = ghostty_surface_size(surface)
     let decision = ResizePolicy.decision(
       backingSize: backingSize,
@@ -1018,12 +1013,16 @@ final class GhosttySurfaceView: NSView, Identifiable {
       cellWidth: Int(currentSize.cell_width_px),
       cellHeight: Int(currentSize.cell_height_px)
     )
-    guard decision == .apply else { return }
+    guard decision == .apply else { return false }
     lastAppliedBackingSize = backingSize
+    return true
+  }
+
+  private func setSurfaceSize(_ backingSize: CGSize, for surface: ghostty_surface_t) {
     ghostty_surface_set_size(
       surface,
-      UInt32(max(1, Int(backingSize.width.rounded(.down)))),
-      UInt32(max(1, Int(backingSize.height.rounded(.down))))
+      ResizePolicy.pixels(backingSize.width),
+      ResizePolicy.pixels(backingSize.height)
     )
   }
 
@@ -1032,6 +1031,10 @@ final class GhosttySurfaceView: NSView, Identifiable {
       case skipUnchanged
       case apply
       case rejectDegenerate
+    }
+
+    static func pixels(_ extent: CGFloat) -> UInt32 {
+      UInt32(max(1, extent))
     }
 
     // Sizes too small for a usable grid are rejected, not remembered; unknown cell
@@ -1044,8 +1047,8 @@ final class GhosttySurfaceView: NSView, Identifiable {
     ) -> Decision {
       guard backingSize != lastAppliedBackingSize else { return .skipUnchanged }
       guard cellWidth > 0, cellHeight > 0 else { return .apply }
-      let columns = max(1, Int(backingSize.width.rounded(.down))) / cellWidth
-      let rows = max(1, Int(backingSize.height.rounded(.down))) / cellHeight
+      let columns = Int(pixels(backingSize.width)) / cellWidth
+      let rows = Int(pixels(backingSize.height)) / cellHeight
       guard columns >= 5, rows >= 2 else { return .rejectDegenerate }
       return .apply
     }
@@ -1070,7 +1073,6 @@ final class GhosttySurfaceView: NSView, Identifiable {
   func captureFrozenGrid() -> FrozenGrid? {
     guard let surface else { return nil }
     let size = ghostty_surface_size(surface)
-    // The stored fontSize is creation-time only; zoom lives in the core.
     let liveFontSize = ghostty_surface_font_size(surface)
     return FrozenGrid.from(
       backingSize: lastAppliedBackingSize,
@@ -1114,7 +1116,7 @@ final class GhosttySurfaceView: NSView, Identifiable {
     NSCursor.setHiddenUntilMouseMoves(!visible)
   }
 
-  private func createSurface() {
+  private func createSurface(geometry: ContentGeometry, fontSize: Float32?) {
     guard let app = runtime.app else { return }
     var config = ghostty_surface_config_new()
     config.userdata = Unmanaged.passUnretained(bridge).toOpaque()
@@ -1123,8 +1125,10 @@ final class GhosttySurfaceView: NSView, Identifiable {
       macos: ghostty_platform_macos_s(
         nsview: Unmanaged.passUnretained(self).toOpaque()
       ))
-    config.scale_factor = backingScaleFactor()
-    config.font_size = fontSize
+    config.scale_factor = geometry.scale
+    config.initial_width_px = ResizePolicy.pixels(geometry.pixelSize.width)
+    config.initial_height_px = ResizePolicy.pixels(geometry.pixelSize.height)
+    config.font_size = fontSize ?? 0
     config.working_directory = workingDirectoryCString.map { UnsafePointer($0) }
     config.command = commandCString.map { UnsafePointer($0) }
     config.initial_input = initialInputCString.map { UnsafePointer($0) }
@@ -1174,24 +1178,13 @@ final class GhosttySurfaceView: NSView, Identifiable {
     // leaving every restored pane's cursor solid. Start unfocused to agree with
     // `focused`; the focus flow sets the truly focused pane solid.
     setSurfaceFocus(false)
-    updateSurfaceSize()
   }
 
   private func updateContentScale() {
-    guard let surface else { return }
-    // A detached-but-previously-mounted view has no better scale than the one
-    // already applied; re-pushing the creation scale would churn the renderer.
-    guard window != nil || !hasBeenInWindow else { return }
-    let scale = backingScaleFactor()
+    guard let surface, let window else { return }
+    let scale = window.backingScaleFactor
     appliedContentScale = scale
     ghostty_surface_set_content_scale(surface, scale, scale)
-  }
-
-  private func backingScaleFactor() -> Double {
-    if let window {
-      return window.backingScaleFactor
-    }
-    return initialScale
   }
 
   func setOcclusion(_ visible: Bool) {

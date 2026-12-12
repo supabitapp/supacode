@@ -1,0 +1,58 @@
+diff --git a/include/ghostty.h b/include/ghostty.h
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -510,6 +510,8 @@
+   ghostty_platform_u platform;
+   void* userdata;
+   double scale_factor;
++  uint32_t initial_width_px;
++  uint32_t initial_height_px;
+   float font_size;
+   const char* working_directory;
+   const char* command;
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -470,6 +470,8 @@
+
+         /// The scale factor of the screen.
+         scale_factor: f64 = 1,
++        initial_width_px: u32 = 800,
++        initial_height_px: u32 = 600,
+
+         /// The font size to inherit. If 0, default font size will be used.
+         font_size: f32 = 0,
+@@ -511,7 +513,7 @@
+                 .x = @floatCast(opts.scale_factor),
+                 .y = @floatCast(opts.scale_factor),
+             },
+-            .size = .{ .width = 800, .height = 600 },
++            .size = .{ .width = opts.initial_width_px, .height = opts.initial_height_px },
+             .cursor_pos = .{ .x = -1, .y = -1 },
+         };
+
+@@ -612,6 +614,10 @@
+             config.@"wait-after-command" = true;
+         }
+
++        const original_font_size = config.@"font-size";
++        const override_font_size = opts.font_size != 0 and opts.font_size != original_font_size;
++        if (override_font_size) config.@"font-size" = opts.font_size;
++
+         // Initialize our surface right away. We're given a view that is
+         // ready to use.
+         try self.core_surface.init(
+@@ -623,10 +629,8 @@
+         );
+         errdefer self.core_surface.deinit();
+
+-        // If our options requested a specific font-size, set that.
+-        if (opts.font_size != 0) {
+-            var font_size = self.core_surface.font_size;
+-            font_size.points = opts.font_size;
+-            try self.core_surface.setFontSize(font_size);
++        if (override_font_size) {
++            self.core_surface.config.original_font_size = original_font_size;
++            self.core_surface.font_size_adjusted = true;
+         }
+     }
