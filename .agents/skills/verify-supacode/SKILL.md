@@ -24,7 +24,7 @@ A Debug build shares bundle id `app.supabit.supacode` with any installed release
 - A fresh config dir triggers the legacy relocation migrator, which moves files out of `~/.supacode`. Launch refuses when `~/.supacode/{settings,sidebar,layouts}.json` or `ghostty.config` exists. The check uses the account home from `dscl`, the same home the app resolves, not `$HOME`.
 - On startup the app re-installs any agent integration it finds outdated (skills and hooks under `~/.claude`, `~/.codex`, `~/.gemini`, and the other agent config dirs). It writes the account's real home, and no setting turns this off. Launch copies every small file in those dirs that mentions Supacode to `agent-files-before/`. Teardown restores changed files under `skills/supacode*`. A changed shared config file (`settings.json`, `config.toml`, and so on) may also hold edits another tool made during the run, so teardown does not auto-restore it. Instead it writes the diff and a `cp` restore command to `agent-files-report.txt`, warns, and exits non-zero. It also reports new Supacode-bearing files. On a non-zero teardown, relay that report to the user.
 - Launch refuses when any `supacode.app/Contents/MacOS/supacode` process is running. That includes the user's own Supacode and another verify run. Only one verify run can exist per user, because the UserDefaults snapshot and restore would race. A lock at `/tmp/supacode-verify-<uid>.lock` enforces this, and teardown releases it. Never quit the user's app to make room. Report the refusal instead.
-- Debug builds skip PostHog and Sentry. The seeded config also disables update checks, GitHub integration, system notifications, and the quit confirmation.
+- Debug builds skip PostHog and Sentry. The seeded config also turns off automatic update checks and downloads, GitHub integration, system notifications, and the quit confirmation. Even so, Sparkle can check for updates and open an alert window during a run, as described under Launch.
 
 ## Launch
 
@@ -47,7 +47,7 @@ Launch does the following:
 5. Waits for the socket to answer, then retries `repo open` until the app stops replying "Supacode is still loading".
 6. Returns once `worktree list` shows the seed repo.
 
-At that point the window shows `seed-repo › main` in the sidebar. Launch exits non-zero with the reason on any failure. A failed launch tears itself down, so nothing is left running and the evidence dir keeps `app.log`. Launch also records the main window id for `shot` and `ax`.
+At that point the window shows `seed-repo › main` in the sidebar. Launch exits non-zero with the reason on any failure. A failed launch tears itself down, so nothing is left running and the evidence dir keeps `app.log`. Launch also records the main window id for `shot` and `ax`. It picks the window whose AX identifier is `main` (Settings is `settings`), because Sparkle can open an update alert titled `Supacode` ("A new version of Supacode is available!"), and the main window is also titled `Supacode` until a worktree is selected. Leave that alert alone.
 
 Run state lives in `/tmp/sv-<run>/`. Print it as quoted shell assignments with `$S env <run>`. The keys are `RUN_ID`, `PID`, `SOCKET`, `WINDOW`, `STATE`, `EVIDENCE`, `SEED_REPO`, `XDG`, and `ZMX`.
 
@@ -67,7 +67,7 @@ It checks these things:
 - The socket exists and answers. Doctor skips socket probes when the pid check fails, because the CLI then falls back to any other live Supacode.
 - Config is isolated.
 - The seed repo is listed.
-- The recorded main window still belongs to the pid.
+- The recorded main window still belongs to the pid and has AX identifier `main`.
 - This run holds the lock.
 - No other Supacode is running.
 

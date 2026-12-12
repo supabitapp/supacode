@@ -146,6 +146,13 @@ pid_windows() {
     | jq -r --argjson pid "$PID" '.data[] | select(.pid == $pid) | "\(.id)\t\(.title)"'
 }
 
+is_main_window() {
+  local id
+  id="$(agent-desktop snapshot --window-id "$1" --max-depth 1 2>/dev/null \
+    | jq -r 'if .ok then (.data.tree.native_id.value // "") else "" end')" || return 1
+  [ "$id" = main ]
+}
+
 resolve_window() {
   local wid="${1:-$WINDOW}"
   [ -n "$wid" ] || die "run $RUN_ID has no recorded main window"
@@ -237,10 +244,13 @@ EOF
   done
   [ "$listed" = 1 ] || die "seed repo never appeared in worktree list"
 
-  local wid=""
-  for i in $(seq 1 20); do
-    wid="$(pid_windows | awk -F'\t' '$2 != "" && $2 != "Colors" { print $1; exit }')"
-    [ -n "$wid" ] && break
+  local wid="" candidate deadline=$((SECONDS + 20))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    for candidate in $(pid_windows | cut -f1); do
+      is_main_window "$candidate" || continue
+      wid="$candidate"
+      break 2
+    done
     sleep 0.5
   done
   [ -n "$wid" ] || die "main window never appeared"
@@ -260,7 +270,7 @@ cmd_doctor() {
   if [ "$ok" = 1 ]; then
     check "socket answers repo list" 'app_cli "$SOCKET" repo list >/dev/null 2>&1'
     check "seed repo listed" 'app_cli "$SOCKET" worktree list 2>/dev/null | grep -q seed-repo'
-    check "main window $WINDOW belongs to pid" 'resolve_window >/dev/null 2>&1'
+    check "main window $WINDOW belongs to pid" 'resolve_window >/dev/null 2>&1 && is_main_window "$WINDOW"'
   else
     echo "skip  socket probes, because the CLI falls back to another Supacode when the pid is dead"
   fi
