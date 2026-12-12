@@ -525,6 +525,29 @@ struct GhosttySurfaceViewTests {
     #expect(!GhosttySurfaceView.isSystemManagedMenuItem(noAction))
   }
 
+  @Test func surfaceStartsItsProcessAtTheRequestedGrid() async {
+    let geometry = ContentGeometry.fallback
+    let surfaceView = GhosttySurfaceView(
+      id: UUID(),
+      runtime: GhosttyRuntime(),
+      workingDirectory: nil,
+      commandWrapper: ["/bin/sh", "-c", #"printf '\033]2;grid:%s\007' "$(/bin/stty size)"; read -r _"#],
+      fontSize: 16,
+      initialGeometry: geometry,
+      context: GHOSTTY_SURFACE_CONTEXT_TAB
+    )
+    defer { surfaceView.closeSurface() }
+    guard let surface = surfaceView.surface else { return }
+    let grid = ghostty_surface_size(surface)
+    #expect(grid.width_px == UInt32(geometry.pixelSize.width))
+    #expect(grid.height_px == UInt32(geometry.pixelSize.height))
+    let deadline = ContinuousClock.now + .seconds(5)
+    while surfaceView.bridge.state.title?.hasPrefix("grid:") != true, ContinuousClock.now < deadline {
+      await Task.yield()
+    }
+    #expect(surfaceView.bridge.state.title == "grid:\(grid.rows) \(grid.columns)")
+  }
+
   @Test func reportedSurfaceSizeUsesScrollContentWidth() {
     #expect(
       GhosttySurfaceScrollView.reportedSurfaceSize(

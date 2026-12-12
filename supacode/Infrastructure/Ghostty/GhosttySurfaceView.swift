@@ -96,9 +96,7 @@ final class GhosttySurfaceView: NSView, Identifiable {
   private var appliedContentScale: CGFloat
   private let context: ghostty_surface_context_e
   private var trackingArea: NSTrackingArea?
-  // Only ever holds sizes actually pushed to ghostty_surface_set_size; a rejected
-  // degenerate size must be re-evaluated on the next layout pass.
-  private var lastAppliedBackingSize: CGSize = .zero
+  private var lastAppliedBackingSize: CGSize
   private var lastPerformKeyEvent: TimeInterval?
   private var currentCursor: NSCursor = .iBeam
   private var focused = false
@@ -258,6 +256,7 @@ final class GhosttySurfaceView: NSView, Identifiable {
     self.bridge = GhosttySurfaceBridge()
     self.fontSize = fontSize ?? 0
     self.initialScale = initialGeometry.scale
+    self.lastAppliedBackingSize = initialGeometry.pixelSize
     self.appliedContentScale = initialGeometry.scale
     self.context = context
     self.environmentVariables = environmentVariables
@@ -281,8 +280,6 @@ final class GhosttySurfaceView: NSView, Identifiable {
     } else {
       initialInputCString = nil
     }
-    // Off-window backing conversion is 1x, so a point frame equal to the intended
-    // pixel size makes ghostty_surface_new spawn the PTY at an honest grid (#780).
     super.init(frame: NSRect(origin: .zero, size: initialGeometry.pixelSize))
     wantsLayer = true
     bridge.surfaceView = self
@@ -1022,8 +1019,8 @@ final class GhosttySurfaceView: NSView, Identifiable {
     lastAppliedBackingSize = backingSize
     ghostty_surface_set_size(
       surface,
-      UInt32(max(1, Int(backingSize.width.rounded(.down)))),
-      UInt32(max(1, Int(backingSize.height.rounded(.down))))
+      UInt32(max(1, backingSize.width)),
+      UInt32(max(1, backingSize.height))
     )
   }
 
@@ -1124,6 +1121,8 @@ final class GhosttySurfaceView: NSView, Identifiable {
         nsview: Unmanaged.passUnretained(self).toOpaque()
       ))
     config.scale_factor = backingScaleFactor()
+    config.initial_width_px = UInt32(max(1, lastAppliedBackingSize.width))
+    config.initial_height_px = UInt32(max(1, lastAppliedBackingSize.height))
     config.font_size = fontSize
     config.working_directory = workingDirectoryCString.map { UnsafePointer($0) }
     config.command = commandCString.map { UnsafePointer($0) }
@@ -1174,7 +1173,6 @@ final class GhosttySurfaceView: NSView, Identifiable {
     // leaving every restored pane's cursor solid. Start unfocused to agree with
     // `focused`; the focus flow sets the truly focused pane solid.
     setSurfaceFocus(false)
-    updateSurfaceSize()
   }
 
   private func updateContentScale() {
