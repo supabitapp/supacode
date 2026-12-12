@@ -158,6 +158,7 @@ final class GhosttySurfaceView: NSView, Identifiable {
     return wrapper
   }
   var onFocusChange: ((Bool) -> Void)?
+  var onSplitMenuSelection: ((TerminalSplitMenuDirection) -> Void)?
   /// Asks the owning state to re-derive activity because user input reached an
   /// occluded surface, passing the window's fresh key/visibility readings so
   /// input alone never stamps unproven visibility into the state.
@@ -1499,36 +1500,22 @@ final class GhosttySurfaceView: NSView, Identifiable {
       return nil
     }
 
+    return makeContextMenu(hasSelection: ghostty_surface_has_selection(surface))
+  }
+
+  func makeContextMenu(hasSelection: Bool) -> NSMenu {
     let menu = NSMenu()
-    if ghostty_surface_has_selection(surface) {
+    if hasSelection {
       menu.addItem(NSMenuItem(title: "Copy", action: #selector(copy(_:)), keyEquivalent: ""))
     }
     menu.addItem(NSMenuItem(title: "Paste", action: #selector(paste(_:)), keyEquivalent: ""))
     menu.addItem(.separator())
-    menu.addItem(
-      menuItem(
-        title: "Split Right",
-        action: #selector(splitRight(_:)),
-        symbol: "rectangle.righthalf.inset.filled"
-      ))
-    menu.addItem(
-      menuItem(
-        title: "Split Left",
-        action: #selector(splitLeft(_:)),
-        symbol: "rectangle.leadinghalf.inset.filled"
-      ))
-    menu.addItem(
-      menuItem(
-        title: "Split Down",
-        action: #selector(splitDown(_:)),
-        symbol: "rectangle.bottomhalf.inset.filled"
-      ))
-    menu.addItem(
-      menuItem(
-        title: "Split Up",
-        action: #selector(splitUp(_:)),
-        symbol: "rectangle.tophalf.inset.filled"
-      ))
+    for direction in TerminalSplitMenuDirection.allCases {
+      let item = menuItem(title: direction.title, action: #selector(splitPane(_:)), symbol: direction.systemImage)
+      item.target = self
+      item.representedObject = direction
+      menu.addItem(item)
+    }
     menu.addItem(.separator())
     menu.addItem(
       menuItem(
@@ -1552,20 +1539,9 @@ final class GhosttySurfaceView: NSView, Identifiable {
     return item
   }
 
-  @IBAction func splitRight(_ sender: Any?) {
-    _ = bridge.onSplitAction?(.newSplit(direction: .right))
-  }
-
-  @IBAction func splitLeft(_ sender: Any?) {
-    _ = bridge.onSplitAction?(.newSplit(direction: .left))
-  }
-
-  @IBAction func splitDown(_ sender: Any?) {
-    _ = bridge.onSplitAction?(.newSplit(direction: .down))
-  }
-
-  @IBAction func splitUp(_ sender: Any?) {
-    _ = bridge.onSplitAction?(.newSplit(direction: .top))
+  @objc private func splitPane(_ sender: NSMenuItem) {
+    guard let direction = sender.representedObject as? TerminalSplitMenuDirection else { return }
+    onSplitMenuSelection?(direction)
   }
 
   @IBAction func resetTerminal(_ sender: Any?) {

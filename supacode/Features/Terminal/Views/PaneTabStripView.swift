@@ -929,7 +929,7 @@ private struct PaneTabStripAccessories: View {
 
   private func requestSplit(_ direction: TerminalSplitMenuDirection) {
     guard let contentID = selectedLiveContentID else { return }
-    store.send(.contentRequestedSplit(content: contentID, direction: direction.paneDirection))
+    store.send(.contentRequestedSplit(content: contentID, direction: direction.newSplitDirection))
   }
 
   private func toggleZoom() {
@@ -1003,17 +1003,6 @@ private struct PaneTabStripNewTabControl: View {
       }
       .menuStyle(.secondaryToolbar)
       .help("Splits and Window Mode")
-    }
-  }
-}
-
-nonisolated extension TerminalSplitMenuDirection {
-  fileprivate var paneDirection: SplitTree<PaneID>.NewDirection {
-    switch self {
-    case .right: .right
-    case .left: .left
-    case .down: .down
-    case .up: .top
     }
   }
 }

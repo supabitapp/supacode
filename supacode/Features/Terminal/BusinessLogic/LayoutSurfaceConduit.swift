@@ -43,6 +43,10 @@ struct LayoutSurfaceConduit {
       guard let view, isLive(view) else { return }
       host.updateReportedTitle(for: contentID, title: title)
     }
+    view.onSplitMenuSelection = { [weak view] direction in
+      guard let view, isLive(view) else { return }
+      host.sendLayoutAction(.contentRequestedSplit(content: contentID, direction: direction.newSplitDirection))
+    }
     // Layout topology belongs to the app's own chords, menus, and palette;
     // a Ghostty keybind for it is consumed and ignored so the terminal can
     // never drive the layout.
