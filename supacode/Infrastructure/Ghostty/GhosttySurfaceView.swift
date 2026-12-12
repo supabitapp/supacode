@@ -92,7 +92,7 @@ final class GhosttySurfaceView: NSView, Identifiable {
   private var appliedContentScale: CGFloat
   private let context: ghostty_surface_context_e
   private var trackingArea: NSTrackingArea?
-  private var lastAppliedBackingSize: CGSize
+  private var lastAppliedBackingSize: CGSize = .zero
   private var lastPerformKeyEvent: TimeInterval?
   private var currentCursor: NSCursor = .iBeam
   private var focused = false
@@ -250,7 +250,6 @@ final class GhosttySurfaceView: NSView, Identifiable {
     self.id = id
     self.runtime = runtime
     self.bridge = GhosttySurfaceBridge()
-    self.lastAppliedBackingSize = initialGeometry.pixelSize
     self.appliedContentScale = initialGeometry.scale
     self.context = context
     self.environmentVariables = environmentVariables
@@ -279,6 +278,9 @@ final class GhosttySurfaceView: NSView, Identifiable {
     bridge.surfaceView = self
     createSurface(geometry: initialGeometry, fontSize: fontSize)
     if let surface {
+      if !acceptBackingSize(initialGeometry.pixelSize, for: surface) {
+        setSurfaceSize(ContentGeometry.fallback.pixelSize, for: surface)
+      }
       surfaceRef = runtime.registerSurface(surface)
     }
     registerForDraggedTypes(Array(Self.dropTypes))
@@ -999,6 +1001,11 @@ final class GhosttySurfaceView: NSView, Identifiable {
   func updateSurfaceSize(contentSize: CGSize? = nil) {
     guard let surface, window != nil else { return }
     let backingSize = convertToBacking(contentSize ?? bounds.size)
+    guard acceptBackingSize(backingSize, for: surface) else { return }
+    setSurfaceSize(backingSize, for: surface)
+  }
+
+  private func acceptBackingSize(_ backingSize: CGSize, for surface: ghostty_surface_t) -> Bool {
     let currentSize = ghostty_surface_size(surface)
     let decision = ResizePolicy.decision(
       backingSize: backingSize,
@@ -1006,8 +1013,12 @@ final class GhosttySurfaceView: NSView, Identifiable {
       cellWidth: Int(currentSize.cell_width_px),
       cellHeight: Int(currentSize.cell_height_px)
     )
-    guard decision == .apply else { return }
+    guard decision == .apply else { return false }
     lastAppliedBackingSize = backingSize
+    return true
+  }
+
+  private func setSurfaceSize(_ backingSize: CGSize, for surface: ghostty_surface_t) {
     ghostty_surface_set_size(
       surface,
       ResizePolicy.pixels(backingSize.width),
