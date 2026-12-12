@@ -68,6 +68,48 @@ struct WorktreeContentHostTests {
     }
   }
 
+  @Test func contextMenuSplitsTheSourceTerminalAndIgnoresTerminalBindings() throws {
+    let id = ContentID()
+    let runtime = ContentRuntime()
+    let host = makeHost(layout: singleTabLayout(contentID: id.rawValue), runtime: runtime)
+    let view = GhosttySurfaceView(
+      id: id.rawValue,
+      runtime: GhosttyRuntime(),
+      workingDirectory: nil,
+      initialGeometry: .fallback,
+      context: GHOSTTY_SURFACE_CONTEXT_TAB
+    )
+    let content = TerminalContent(
+      id: id,
+      makeSurface: { _, _, _ in .init(view: view, usesZmx: false) },
+      initialState: .init(workingDirectory: nil)
+    )
+    try #require(runtime.provision(content, at: .fallback))
+    defer { runtime.remove(id, tombstone: false) }
+    LayoutSurfaceConduit(host: host, runtime: runtime, handleUnexpectedZmxClose: { _ in })
+      .wire(view, contentID: id)
+    var actions: [LayoutFeature.Action] = []
+    host.sendLayoutAction = { actions.append($0) }
+
+    var binding = ghostty_action_s(tag: GHOSTTY_ACTION_NEW_SPLIT, action: .init())
+    binding.action.new_split = GHOSTTY_SPLIT_DIRECTION_RIGHT
+    #expect(view.bridge.handleAction(target: ghostty_target_s(), action: binding))
+    #expect(actions.isEmpty)
+
+    let menu = view.makeContextMenu(hasSelection: false)
+    for title in ["Split Right", "Split Left", "Split Down", "Split Up"] {
+      let index = try #require(menu.items.firstIndex { $0.title == title })
+      menu.performActionForItem(at: index)
+    }
+    #expect(
+      actions == [
+        .contentRequestedSplit(content: id, direction: .right),
+        .contentRequestedSplit(content: id, direction: .left),
+        .contentRequestedSplit(content: id, direction: .down),
+        .contentRequestedSplit(content: id, direction: .top),
+      ])
+  }
+
   @Test(.dependencies) func retentionTrimKeepsTheNewestUnread() {
     @Shared(.settingsFile) var settingsFile
     $settingsFile.withLock { $0.global.notificationRetentionLimit = .oneHundred }
