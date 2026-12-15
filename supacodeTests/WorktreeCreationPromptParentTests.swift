@@ -92,6 +92,7 @@ struct WorktreeCreationPromptParentTests {
         pendingFor: ["feature/x": .init(title: "Stale", color: .blue)]
       ))
 
+    store.dependencies.gitClient.localBranchNames = { _ in throw UnreachableGitRepository() }
     await store.send(
       .worktreeCreationPrompt(
         .presented(
@@ -390,6 +391,7 @@ struct WorktreeCreationPromptParentTests {
         pendingFor: ["feature/x": .init(title: "Fresh", color: .red)]
       ))
 
+    store.dependencies.gitClient.localBranchNames = { _ in throw UnreachableGitRepository() }
     await store.send(
       .createWorktreeInRepository(
         repositoryID: repoID,
@@ -563,6 +565,7 @@ struct WorktreeCreationPromptParentTests {
     )
     let store = makeStore(initialState: initial)
 
+    store.dependencies.gitClient.worktrees = { _ in throw UnreachableGitRepository() }
     await store.send(
       .createRandomWorktreeSucceeded(
         createdWorktree,
@@ -590,6 +593,7 @@ struct WorktreeCreationPromptParentTests {
         pendingFor: ["feature/x": .init(title: "Stale", color: .blue)]
       ))
 
+    store.dependencies.gitClient.localBranchNames = { _ in throw UnreachableGitRepository() }
     await store.send(
       .worktreeCreationPrompt(
         .presented(

@@ -31,3 +31,5 @@ extension Worktree {
     )
   }
 }
+
+struct UnreachableGitRepository: Error {}
