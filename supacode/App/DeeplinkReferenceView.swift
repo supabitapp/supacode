@@ -8,12 +8,12 @@ struct DeeplinkReferenceView: View {
       Section {
         Text(
           // swiftlint:disable:next line_length
-          "Each terminal session still exposes \(code("SUPACODE_REPO_ID")), \(code("SUPACODE_WORKTREE_ID")), \(code("SUPACODE_TAB_ID")), and \(code("SUPACODE_SURFACE_ID")), but these id variables are deprecated and will be removed in the next release, along with the surface routes. Prefer the \(code("supacode")) CLI, whose pane / tab commands resolve the focused target for you. Only \(code("SUPACODE_SOCKET_PATH")) is non-deprecated."
+          "Each terminal session still exposes \(Text.code("SUPACODE_REPO_ID")), \(Text.code("SUPACODE_WORKTREE_ID")), \(Text.code("SUPACODE_TAB_ID")), and \(Text.code("SUPACODE_SURFACE_ID")), but these id variables are deprecated and will be removed in the next release, along with the surface routes. Prefer the \(Text.code("supacode")) CLI, whose pane / tab commands resolve the focused target for you. Only \(Text.code("SUPACODE_SOCKET_PATH")) is non-deprecated."
         )
         .foregroundStyle(.secondary)
         Text(
           // swiftlint:disable:next line_length
-          "Worktree and repository IDs must be percent-encoded (e.g. `/tmp/repo` → `%2Ftmp%2Frepo`), and \(code("SUPACODE_REPO_ID")) and \(code("SUPACODE_WORKTREE_ID")) already are."
+          "Worktree and repository IDs must be percent-encoded (e.g. `/tmp/repo` → `%2Ftmp%2Frepo`), and \(Text.code("SUPACODE_REPO_ID")) and \(Text.code("SUPACODE_WORKTREE_ID")) already are."
         )
         .foregroundStyle(.secondary)
         Text(
@@ -23,12 +23,13 @@ struct DeeplinkReferenceView: View {
         .foregroundStyle(.secondary)
         Text(
           // swiftlint:disable:next line_length
-          "Any worktree action, and \(code("repo/<repo_id>/worktree/new")), accepts \(code("background=true")) to leave the sidebar selection and keyboard focus untouched. New tabs and splits then stay in the background instead of becoming active."
+          "Any worktree action, and \(Text.code("repo/<repo_id>/worktree/new")), accepts \(Text.code("background=true")) to leave the sidebar selection and keyboard focus untouched. New tabs and splits then stay in the background instead of becoming active."
         )
         .foregroundStyle(.secondary)
       } header: {
         Text("Deeplink Reference").appFont(.title, weight: .bold)
-        Text("Use the \(code("supacode://")) URL scheme to control Supacode from the terminal, scripts, or other apps.")
+        let scheme = Text.code("supacode://")
+        Text("Use the \(scheme) URL scheme to control Supacode from the terminal, scripts, or other apps.")
       }
 
       DeeplinkSection(title: "General", rows: Self.generalRows)
@@ -202,7 +203,7 @@ private struct DeeplinkEntry: Identifiable {
 
   var descriptionText: Text {
     guard let params else { return Text(description) }
-    return Text("\(description) Optional: \(code(params)).")
+    return Text("\(description) Optional: \(Text.code(params)).")
   }
 }
 
@@ -251,7 +252,9 @@ extension View {
   }
 }
 
-/// Inline code fragment styled as primary foreground.
-private func code(_ value: String) -> Text {
-  Text("`\(value)`").foregroundStyle(.primary)
+extension Text {
+  /// Inline code fragment styled as primary foreground.
+  fileprivate static func code(_ value: String) -> Text {
+    Text("`\(value)`").foregroundStyle(.primary)
+  }
 }

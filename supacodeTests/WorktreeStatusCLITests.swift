@@ -12,18 +12,6 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct WorktreeStatusCLITests {
-  private struct Run {
-    let standardOutput: String
-    let standardError: String
-    let exitCode: Int32
-
-    /// Reports the CLI's own error rather than an opaque empty-output mismatch.
-    func succeeding(_ sourceLocation: SourceLocation = #_sourceLocation) -> String {
-      #expect(exitCode == 0, "CLI failed: \(standardError)", sourceLocation: sourceLocation)
-      return standardOutput
-    }
-  }
-
   private static let worktreeRows = [
     ["id": "default%20workspace", "status": "main", "focused": "1"],
     ["id": "feature%2Fpinned", "status": "pinned"],
@@ -197,7 +185,7 @@ struct WorktreeStatusCLITests {
     failWith: String? = nil,
     resource expected: String = "worktrees",
     body: (
-      _ cli: ([String]) async throws -> Run,
+      _ cli: ([String]) async throws -> BundledCLI.Run,
       _ resources: LockIsolated<[String]>,
       _ parameters: LockIsolated<[[String: String]]>
     ) async throws -> Void
@@ -225,37 +213,18 @@ struct WorktreeStatusCLITests {
     }
 
     try await body(
-      { try await Self.runCLI(arguments: $0, socketPath: socketPath) },
+      {
+        // Well under the CLI's default, but generous enough that a busy main actor
+        // (the fixture answers on it) does not read as a timeout. `.timeLimit` is
+        // the real backstop against a fixture that never answers.
+        try await BundledCLI.run(
+          arguments: $0 + ["--timeout", "30"],
+          environment: ["SUPACODE_SOCKET_PATH": socketPath]
+        )
+      },
       resources,
       parameters
     )
     #expect(resources.value.allSatisfy { $0 == expected })
-  }
-
-  private static func runCLI(arguments: [String], socketPath: String) async throws -> Run {
-    let executableURL = try #require(Bundle.main.resourceURL?.appending(path: "bin/supacode"))
-    try #require(FileManager.default.fileExists(atPath: executableURL.path(percentEncoded: false)))
-    let process = Process()
-    let output = Pipe()
-    let error = Pipe()
-    process.executableURL = executableURL
-    // Well under the CLI's default, but generous enough that a busy main actor
-    // (the fixture answers on it) does not read as a timeout. `.timeLimit` is
-    // the real backstop against a fixture that never answers.
-    process.arguments = arguments + ["--timeout", "30"]
-    process.environment = ProcessInfo.processInfo.environment.merging(
-      ["SUPACODE_SOCKET_PATH": socketPath],
-      uniquingKeysWith: { _, fixture in fixture }
-    )
-    process.standardOutput = output
-    process.standardError = error
-
-    try await process.runToExit()
-
-    return Run(
-      standardOutput: String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-      standardError: String(bytes: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-      exitCode: process.terminationStatus
-    )
   }
 }

@@ -100,7 +100,7 @@ struct CommandPaletteFeature {
         let wasPresented = state.isPresented
         state.isPresented = isPresented
         if isPresented {
-          loadRecency(into: &state)
+          Self.loadRecency(into: &state)
           state.selectedIndex = nil
         } else {
           state.resetForDismiss()
@@ -120,7 +120,7 @@ struct CommandPaletteFeature {
         // query is dropped because the two modes filter disjoint item sets.
         state.isPresented = true
         state.mode = mode
-        loadRecency(into: &state)
+        Self.loadRecency(into: &state)
         state.query = ""
         state.selectedIndex = nil
         return .none
@@ -129,10 +129,10 @@ struct CommandPaletteFeature {
         state.isPresented = false
         state.resetForDismiss()
         state.recencyByItemID[item.id] = now.timeIntervalSince1970
-        saveRecency(state.recencyByItemID)
+        Self.saveRecency(state.recencyByItemID)
         // No `.dismissedWithoutSelection` here: every activation delegate
         // resolves to a destination that owns its own focus transition.
-        return .send(.delegate(delegateAction(for: item.kind)))
+        return .send(.delegate(Self.delegateAction(for: item.kind)))
 
       case .updateSelection(let itemsCount, let defaultIndex):
         if itemsCount == 0 {
@@ -177,7 +177,7 @@ struct CommandPaletteFeature {
         let pruned = state.recencyByItemID.filter { idSet.contains($0.key) }
         guard pruned != state.recencyByItemID else { return .none }
         state.recencyByItemID = pruned
-        saveRecency(pruned)
+        Self.saveRecency(pruned)
         return .none
 
       case .delegate:
@@ -212,11 +212,11 @@ struct CommandPaletteFeature {
         // The empty-query commands palette shows only the non-root global
         // actions; scripts and PR actions surface once you type.
         let visibleItems = items.filter { $0.isGlobal && !$0.isRootAction }
-        return prioritizeItems(items: visibleItems, recencyByID: recencyByID, now: now)
+        return Self.prioritizeItems(items: visibleItems, recencyByID: recencyByID, now: now)
       case .worktreeSwitcher:
         // The switcher is a navigation surface: every worktree row is visible
         // with no query, already ordered MRU-first via `priorityTier`.
-        return prioritizeItems(items: items, recencyByID: recencyByID, now: now)
+        return Self.prioritizeItems(items: items, recencyByID: recencyByID, now: now)
       }
     }
     let scorer = CommandPaletteFuzzyScorer(query: trimmed, recencyByID: recencyByID, now: now)
@@ -279,8 +279,8 @@ struct CommandPaletteFeature {
   ) -> [CommandPaletteItem] {
     var items = globalActionItems()
     if repositories.selectedWorktreeID != nil {
-      items.append(contentsOf: ghosttyCommandItems(ghosttyCommands))
-      items.append(contentsOf: scriptItems(scripts: scripts, runningScriptIDs: runningScriptIDs))
+      items.append(contentsOf: Self.ghosttyCommandItems(ghosttyCommands))
+      items.append(contentsOf: Self.scriptItems(scripts: scripts, runningScriptIDs: runningScriptIDs))
       items.append(
         CommandPaletteItem(
           id: CommandPaletteItemID.toggleWindowMode,
@@ -307,7 +307,7 @@ struct CommandPaletteFeature {
       pullRequest.state != .closed
     {
       let capabilities = repositories.forgeCapabilities(for: repositoryID)
-      let pullRequestActions = pullRequestItems(
+      let pullRequestActions = Self.pullRequestItems(
         pullRequest: pullRequest,
         worktreeID: selectedWorktreeID,
         repositoryID: repositoryID,
@@ -316,7 +316,7 @@ struct CommandPaletteFeature {
       items.append(contentsOf: pullRequestActions)
     }
     #if DEBUG
-      items.append(contentsOf: debugToastItems())
+      items.append(contentsOf: Self.debugToastItems())
     #endif
     if let renameBranchItem = renameBranchItem(from: repositories) {
       items.append(renameBranchItem)
@@ -540,192 +540,196 @@ struct CommandPaletteFeature {
   }
 }
 
-private func pullRequestItems(
-  pullRequest: ForgePullRequest,
-  worktreeID: Worktree.ID,
-  repositoryID: Repository.ID,
-  capabilities: ForgeCapabilities
-) -> [CommandPaletteItem] {
-  let vocabulary = capabilities.vocabulary
-  let isOpen = pullRequest.state == .open
-  let isDraft = pullRequest.isDraft
-  let mergeReadiness = PullRequestMergeReadiness(pullRequest: pullRequest)
-  let checks = pullRequest.statusCheckRollup?.checks ?? []
-  let breakdown = PullRequestCheckBreakdown(checks: checks)
-  let hasFailingChecks = breakdown.failed > 0
-  // Permissive on purpose: merge stays offered while mergeability is still
-  // computing; only a confirmed block hides it.
-  let canMerge = isOpen && !isDraft && mergeReadiness.blockingReason == nil
+extension CommandPaletteFeature {
+  private static func pullRequestItems(
+    pullRequest: ForgePullRequest,
+    worktreeID: Worktree.ID,
+    repositoryID: Repository.ID,
+    capabilities: ForgeCapabilities
+  ) -> [CommandPaletteItem] {
+    let vocabulary = capabilities.vocabulary
+    let isOpen = pullRequest.state == .open
+    let isDraft = pullRequest.isDraft
+    let mergeReadiness = PullRequestMergeReadiness(pullRequest: pullRequest)
+    let checks = pullRequest.statusCheckRollup?.checks ?? []
+    let breakdown = PullRequestCheckBreakdown(checks: checks)
+    let hasFailingChecks = breakdown.failed > 0
+    // Permissive on purpose: merge stays offered while mergeability is still
+    // computing; only a confirmed block hides it.
+    let canMerge = isOpen && !isDraft && mergeReadiness.blockingReason == nil
 
-  func makeReadyItem() -> CommandPaletteItem? {
-    guard isOpen && isDraft && capabilities.canMarkReady else { return nil }
+    func makeReadyItem() -> CommandPaletteItem? {
+      guard isOpen && isDraft && capabilities.canMarkReady else { return nil }
+      return CommandPaletteItem(
+        id: CommandPaletteItemID.pullRequestReady(repositoryID),
+        title: "Mark \(vocabulary.abbreviation) Ready for Review",
+        subtitle: pullRequest.title,
+        kind: .markPullRequestReady(worktreeID),
+        priorityTier: 0
+      )
+    }
+
+    func makeFailingItems() -> [CommandPaletteItem] {
+      guard isOpen && hasFailingChecks else { return [] }
+      let hasFailingCheckWithDetails = checks.contains { $0.checkState == .failure && $0.detailsUrl != nil }
+      let leadingTier = isDraft ? 1 : 0
+      let followupTier = leadingTier + 1
+      var failingItems: [CommandPaletteItem] = []
+      if hasFailingCheckWithDetails {
+        failingItems.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.pullRequestCopyFailingJobURL(repositoryID),
+            title: "Copy failing job URL",
+            subtitle: pullRequest.title,
+            kind: .copyFailingJobURL(worktreeID),
+            priorityTier: leadingTier
+          )
+        )
+      }
+      if capabilities.canCopyCIFailureLogs {
+        failingItems.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.pullRequestCopyCiLogs(repositoryID),
+            title: "Copy CI Failure Logs",
+            subtitle: pullRequest.title,
+            kind: .copyCiFailureLogs(worktreeID),
+            priorityTier: hasFailingCheckWithDetails ? followupTier : leadingTier
+          )
+        )
+      }
+      if capabilities.canRerunChecks {
+        failingItems.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.pullRequestRerunFailedJobs(repositoryID),
+            title: "Re-run Failed Jobs",
+            subtitle: pullRequest.title,
+            kind: .rerunFailedJobs(worktreeID),
+            priorityTier: followupTier
+          )
+        )
+      }
+      if hasFailingCheckWithDetails {
+        failingItems.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.pullRequestOpenFailingCheck(repositoryID),
+            title: "Open Failing Check Details",
+            subtitle: pullRequest.title,
+            kind: .openFailingCheckDetails(worktreeID),
+            priorityTier: followupTier
+          )
+        )
+      }
+      return failingItems
+    }
+
+    var items: [CommandPaletteItem] = [
+      makeOpenPullRequestItem(
+        pullRequestTitle: pullRequest.title, repositoryID: repositoryID,
+        worktreeID: worktreeID, vocabulary: vocabulary)
+    ]
+
+    if let readyItem = makeReadyItem() {
+      items.append(readyItem)
+    }
+
+    items.append(contentsOf: makeFailingItems())
+
+    if let mergeItem = makeMergePullRequestItem(
+      canMerge: canMerge,
+      breakdown: breakdown,
+      repositoryID: repositoryID,
+      worktreeID: worktreeID,
+      vocabulary: vocabulary
+    ) {
+      items.append(mergeItem)
+    }
+
+    if let closeItem = makeClosePullRequestItem(
+      isOpen: isOpen,
+      repositoryID: repositoryID,
+      worktreeID: worktreeID,
+      pullRequestTitle: pullRequest.title,
+      vocabulary: vocabulary
+    ) {
+      items.append(closeItem)
+    }
+
+    return items
+  }
+
+  private static func makeOpenPullRequestItem(
+    pullRequestTitle: String,
+    repositoryID: Repository.ID,
+    worktreeID: Worktree.ID,
+    vocabulary: ForgeVocabulary
+  ) -> CommandPaletteItem {
+    CommandPaletteItem(
+      id: CommandPaletteItemID.pullRequestOpen(repositoryID),
+      title: "Open \(vocabulary.abbreviation) on \(vocabulary.destinationName)",
+      subtitle: pullRequestTitle,
+      kind: .openPullRequest(worktreeID),
+      priorityTier: 2
+    )
+  }
+
+  private static func makeMergePullRequestItem(
+    canMerge: Bool,
+    breakdown: PullRequestCheckBreakdown,
+    repositoryID: Repository.ID,
+    worktreeID: Worktree.ID,
+    vocabulary: ForgeVocabulary
+  ) -> CommandPaletteItem? {
+    guard canMerge else { return nil }
+    let successfulChecks = breakdown.passed
+    let successfulChecksLabel =
+      successfulChecks == 1
+      ? "1 successful check"
+      : "\(successfulChecks) successful checks"
     return CommandPaletteItem(
-      id: CommandPaletteItemID.pullRequestReady(repositoryID),
-      title: "Mark \(vocabulary.abbreviation) Ready for Review",
-      subtitle: pullRequest.title,
-      kind: .markPullRequestReady(worktreeID),
+      id: CommandPaletteItemID.pullRequestMerge(repositoryID),
+      title: "Merge \(vocabulary.abbreviation)",
+      subtitle: "Merge Ready - \(successfulChecksLabel)",
+      kind: .mergePullRequest(worktreeID),
       priorityTier: 0
     )
   }
 
-  func makeFailingItems() -> [CommandPaletteItem] {
-    guard isOpen && hasFailingChecks else { return [] }
-    let hasFailingCheckWithDetails = checks.contains { $0.checkState == .failure && $0.detailsUrl != nil }
-    let leadingTier = isDraft ? 1 : 0
-    let followupTier = leadingTier + 1
-    var failingItems: [CommandPaletteItem] = []
-    if hasFailingCheckWithDetails {
-      failingItems.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.pullRequestCopyFailingJobURL(repositoryID),
-          title: "Copy failing job URL",
-          subtitle: pullRequest.title,
-          kind: .copyFailingJobURL(worktreeID),
-          priorityTier: leadingTier
-        )
-      )
-    }
-    if capabilities.canCopyCIFailureLogs {
-      failingItems.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.pullRequestCopyCiLogs(repositoryID),
-          title: "Copy CI Failure Logs",
-          subtitle: pullRequest.title,
-          kind: .copyCiFailureLogs(worktreeID),
-          priorityTier: hasFailingCheckWithDetails ? followupTier : leadingTier
-        )
-      )
-    }
-    if capabilities.canRerunChecks {
-      failingItems.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.pullRequestRerunFailedJobs(repositoryID),
-          title: "Re-run Failed Jobs",
-          subtitle: pullRequest.title,
-          kind: .rerunFailedJobs(worktreeID),
-          priorityTier: followupTier
-        )
-      )
-    }
-    if hasFailingCheckWithDetails {
-      failingItems.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.pullRequestOpenFailingCheck(repositoryID),
-          title: "Open Failing Check Details",
-          subtitle: pullRequest.title,
-          kind: .openFailingCheckDetails(worktreeID),
-          priorityTier: followupTier
-        )
-      )
-    }
-    return failingItems
+  private static func makeClosePullRequestItem(
+    isOpen: Bool,
+    repositoryID: Repository.ID,
+    worktreeID: Worktree.ID,
+    pullRequestTitle: String,
+    vocabulary: ForgeVocabulary
+  ) -> CommandPaletteItem? {
+    guard isOpen else { return nil }
+    return CommandPaletteItem(
+      id: CommandPaletteItemID.pullRequestClose(repositoryID),
+      title: "Close \(vocabulary.abbreviation)",
+      subtitle: pullRequestTitle,
+      kind: .closePullRequest(worktreeID),
+      priorityTier: 1
+    )
   }
-
-  var items: [CommandPaletteItem] = [
-    makeOpenPullRequestItem(
-      pullRequestTitle: pullRequest.title, repositoryID: repositoryID,
-      worktreeID: worktreeID, vocabulary: vocabulary)
-  ]
-
-  if let readyItem = makeReadyItem() {
-    items.append(readyItem)
-  }
-
-  items.append(contentsOf: makeFailingItems())
-
-  if let mergeItem = makeMergePullRequestItem(
-    canMerge: canMerge,
-    breakdown: breakdown,
-    repositoryID: repositoryID,
-    worktreeID: worktreeID,
-    vocabulary: vocabulary
-  ) {
-    items.append(mergeItem)
-  }
-
-  if let closeItem = makeClosePullRequestItem(
-    isOpen: isOpen,
-    repositoryID: repositoryID,
-    worktreeID: worktreeID,
-    pullRequestTitle: pullRequest.title,
-    vocabulary: vocabulary
-  ) {
-    items.append(closeItem)
-  }
-
-  return items
-}
-
-private func makeOpenPullRequestItem(
-  pullRequestTitle: String,
-  repositoryID: Repository.ID,
-  worktreeID: Worktree.ID,
-  vocabulary: ForgeVocabulary
-) -> CommandPaletteItem {
-  CommandPaletteItem(
-    id: CommandPaletteItemID.pullRequestOpen(repositoryID),
-    title: "Open \(vocabulary.abbreviation) on \(vocabulary.destinationName)",
-    subtitle: pullRequestTitle,
-    kind: .openPullRequest(worktreeID),
-    priorityTier: 2
-  )
-}
-
-private func makeMergePullRequestItem(
-  canMerge: Bool,
-  breakdown: PullRequestCheckBreakdown,
-  repositoryID: Repository.ID,
-  worktreeID: Worktree.ID,
-  vocabulary: ForgeVocabulary
-) -> CommandPaletteItem? {
-  guard canMerge else { return nil }
-  let successfulChecks = breakdown.passed
-  let successfulChecksLabel =
-    successfulChecks == 1
-    ? "1 successful check"
-    : "\(successfulChecks) successful checks"
-  return CommandPaletteItem(
-    id: CommandPaletteItemID.pullRequestMerge(repositoryID),
-    title: "Merge \(vocabulary.abbreviation)",
-    subtitle: "Merge Ready - \(successfulChecksLabel)",
-    kind: .mergePullRequest(worktreeID),
-    priorityTier: 0
-  )
-}
-
-private func makeClosePullRequestItem(
-  isOpen: Bool,
-  repositoryID: Repository.ID,
-  worktreeID: Worktree.ID,
-  pullRequestTitle: String,
-  vocabulary: ForgeVocabulary
-) -> CommandPaletteItem? {
-  guard isOpen else { return nil }
-  return CommandPaletteItem(
-    id: CommandPaletteItemID.pullRequestClose(repositoryID),
-    title: "Close \(vocabulary.abbreviation)",
-    subtitle: pullRequestTitle,
-    kind: .closePullRequest(worktreeID),
-    priorityTier: 1
-  )
 }
 
 #if DEBUG
-  private func debugToastItems() -> [CommandPaletteItem] {
-    [
-      CommandPaletteItem(
-        id: "debug.toast.inProgress",
-        title: "[Debug] Toast: In Progress",
-        subtitle: "Simulates an in-progress toast",
-        kind: .debugTestToast(.inProgress("Merging pull request…"))
-      ),
-      CommandPaletteItem(
-        id: "debug.toast.success",
-        title: "[Debug] Toast: Success",
-        subtitle: "Simulates a success toast",
-        kind: .debugTestToast(.success("Pull request merged"))
-      ),
-    ]
+  extension CommandPaletteFeature {
+    private static func debugToastItems() -> [CommandPaletteItem] {
+      [
+        CommandPaletteItem(
+          id: "debug.toast.inProgress",
+          title: "[Debug] Toast: In Progress",
+          subtitle: "Simulates an in-progress toast",
+          kind: .debugTestToast(.inProgress("Merging pull request…"))
+        ),
+        CommandPaletteItem(
+          id: "debug.toast.success",
+          title: "[Debug] Toast: Success",
+          subtitle: "Simulates a success toast",
+          kind: .debugTestToast(.success("Pull request merged"))
+        ),
+      ]
+    }
   }
 #endif
 
@@ -830,234 +834,236 @@ private enum CommandPaletteItemID {
   }
 }
 
-private func prioritizeItems(
-  items: [CommandPaletteItem],
-  recencyByID: [CommandPaletteItem.ID: TimeInterval],
-  now: Date
-) -> [CommandPaletteItem] {
-  let scored = items.enumerated().map { index, item in
-    (item: item, index: index, recency: commandPaletteRecencyScore(item, recencyByID: recencyByID, now: now))
-  }
-  let sorted = scored.sorted { left, right in
-    if left.item.priorityTier != right.item.priorityTier {
-      return left.item.priorityTier < right.item.priorityTier
+extension CommandPaletteFeature {
+  private static func prioritizeItems(
+    items: [CommandPaletteItem],
+    recencyByID: [CommandPaletteItem.ID: TimeInterval],
+    now: Date
+  ) -> [CommandPaletteItem] {
+    let scored = items.enumerated().map { index, item in
+      (item: item, index: index, recency: commandPaletteRecencyScore(item, recencyByID: recencyByID, now: now))
     }
-    if left.item.priorityTier < CommandPaletteItem.defaultPriorityTier, left.recency != right.recency {
-      return left.recency > right.recency
+    let sorted = scored.sorted { left, right in
+      if left.item.priorityTier != right.item.priorityTier {
+        return left.item.priorityTier < right.item.priorityTier
+      }
+      if left.item.priorityTier < CommandPaletteItem.defaultPriorityTier, left.recency != right.recency {
+        return left.recency > right.recency
+      }
+      return left.index < right.index
     }
-    return left.index < right.index
+    return sorted.map(\.item)
   }
-  return sorted.map(\.item)
-}
 
-private func commandPaletteRecencyScore(
-  _ item: CommandPaletteItem,
-  recencyByID: [CommandPaletteItem.ID: TimeInterval],
-  now: Date
-) -> Double {
-  guard let lastActivated = recencyByID[item.id] else { return 0 }
-  let ageSeconds = max(0, now.timeIntervalSince1970 - lastActivated)
-  let ageDays = ageSeconds / 86_400
-  let cappedAgeDays = min(ageDays, 30)
-  return pow(0.5, cappedAgeDays / 7)
-}
-
-private func delegateAction(for kind: CommandPaletteItem.Kind) -> CommandPaletteFeature.Delegate {
-  switch kind {
-  case .worktreeSelect(let id):
-    return .selectWorktree(id)
-  case .checkForUpdates:
-    return .checkForUpdates
-  case .openSettings:
-    return .openSettings
-  case .newWorktree:
-    return .newWorktree
-  case .openRepository:
-    return .openRepository
-  case .addRemoteRepository:
-    return .addRemoteRepository
-  case .removeWorktree(let worktreeID, let repositoryID):
-    return .removeWorktree(worktreeID, repositoryID)
-  case .archiveWorktree(let worktreeID, let repositoryID):
-    return .archiveWorktree(worktreeID, repositoryID)
-  case .renameBranch, .customizeRepositoryAppearance, .customizeWorktreeAppearance, .toggleWindowMode,
-    .layoutCommand:
-    return selectedEntryDelegateAction(for: kind)!
-  case .viewArchivedWorktrees:
-    return .viewArchivedWorktrees
-  case .refreshWorktrees:
-    return .refreshWorktrees
-  case .ghosttyCommand(let action):
-    return .ghosttyCommand(action)
-  case .openPullRequest,
-    .markPullRequestReady,
-    .mergePullRequest,
-    .closePullRequest,
-    .copyFailingJobURL,
-    .copyCiFailureLogs,
-    .rerunFailedJobs,
-    .openFailingCheckDetails:
-    return pullRequestDelegateAction(for: kind)!
-  case .runScript, .stopScript:
-    return scriptDelegateAction(for: kind)!
-  #if DEBUG
-    case .debugTestToast(let toast):
-      return .debugTestToast(toast)
-  #endif
+  fileprivate static func commandPaletteRecencyScore(
+    _ item: CommandPaletteItem,
+    recencyByID: [CommandPaletteItem.ID: TimeInterval],
+    now: Date
+  ) -> Double {
+    guard let lastActivated = recencyByID[item.id] else { return 0 }
+    let ageSeconds = max(0, now.timeIntervalSince1970 - lastActivated)
+    let ageDays = ageSeconds / 86_400
+    let cappedAgeDays = min(ageDays, 30)
+    return pow(0.5, cappedAgeDays / 7)
   }
-}
 
-/// Delegates for actions that mutate the selected sidebar entry (rename or
-/// customize its appearance), grouped so the main dispatch stays under the
-/// cyclomatic-complexity limit.
-private func selectedEntryDelegateAction(
-  for kind: CommandPaletteItem.Kind
-) -> CommandPaletteFeature.Delegate? {
-  switch kind {
-  case .renameBranch(let worktreeID, let repositoryID):
-    return .renameBranch(worktreeID, repositoryID)
-  case .customizeRepositoryAppearance(let repositoryID):
-    return .customizeRepositoryAppearance(repositoryID)
-  case .customizeWorktreeAppearance(let worktreeID, let repositoryID):
-    return .customizeWorktreeAppearance(worktreeID, repositoryID)
-  case .toggleWindowMode:
-    return .toggleWindowMode
-  case .layoutCommand(let command):
-    return .layoutCommand(command)
-  case .checkForUpdates, .openRepository, .addRemoteRepository, .worktreeSelect, .openSettings,
-    .newWorktree, .removeWorktree, .archiveWorktree, .viewArchivedWorktrees, .refreshWorktrees,
-    .ghosttyCommand, .openPullRequest, .markPullRequestReady, .mergePullRequest,
-    .closePullRequest, .copyFailingJobURL, .copyCiFailureLogs, .rerunFailedJobs,
-    .openFailingCheckDetails, .runScript, .stopScript:
-    return nil
-  #if DEBUG
-    case .debugTestToast:
+  private static func delegateAction(for kind: CommandPaletteItem.Kind) -> CommandPaletteFeature.Delegate {
+    switch kind {
+    case .worktreeSelect(let id):
+      return .selectWorktree(id)
+    case .checkForUpdates:
+      return .checkForUpdates
+    case .openSettings:
+      return .openSettings
+    case .newWorktree:
+      return .newWorktree
+    case .openRepository:
+      return .openRepository
+    case .addRemoteRepository:
+      return .addRemoteRepository
+    case .removeWorktree(let worktreeID, let repositoryID):
+      return .removeWorktree(worktreeID, repositoryID)
+    case .archiveWorktree(let worktreeID, let repositoryID):
+      return .archiveWorktree(worktreeID, repositoryID)
+    case .renameBranch, .customizeRepositoryAppearance, .customizeWorktreeAppearance, .toggleWindowMode,
+      .layoutCommand:
+      return selectedEntryDelegateAction(for: kind)!
+    case .viewArchivedWorktrees:
+      return .viewArchivedWorktrees
+    case .refreshWorktrees:
+      return .refreshWorktrees
+    case .ghosttyCommand(let action):
+      return .ghosttyCommand(action)
+    case .openPullRequest,
+      .markPullRequestReady,
+      .mergePullRequest,
+      .closePullRequest,
+      .copyFailingJobURL,
+      .copyCiFailureLogs,
+      .rerunFailedJobs,
+      .openFailingCheckDetails:
+      return pullRequestDelegateAction(for: kind)!
+    case .runScript, .stopScript:
+      return scriptDelegateAction(for: kind)!
+    #if DEBUG
+      case .debugTestToast(let toast):
+        return .debugTestToast(toast)
+    #endif
+    }
+  }
+
+  /// Delegates for actions that mutate the selected sidebar entry (rename or
+  /// customize its appearance), grouped so the main dispatch stays under the
+  /// cyclomatic-complexity limit.
+  private static func selectedEntryDelegateAction(
+    for kind: CommandPaletteItem.Kind
+  ) -> CommandPaletteFeature.Delegate? {
+    switch kind {
+    case .renameBranch(let worktreeID, let repositoryID):
+      return .renameBranch(worktreeID, repositoryID)
+    case .customizeRepositoryAppearance(let repositoryID):
+      return .customizeRepositoryAppearance(repositoryID)
+    case .customizeWorktreeAppearance(let worktreeID, let repositoryID):
+      return .customizeWorktreeAppearance(worktreeID, repositoryID)
+    case .toggleWindowMode:
+      return .toggleWindowMode
+    case .layoutCommand(let command):
+      return .layoutCommand(command)
+    case .checkForUpdates, .openRepository, .addRemoteRepository, .worktreeSelect, .openSettings,
+      .newWorktree, .removeWorktree, .archiveWorktree, .viewArchivedWorktrees, .refreshWorktrees,
+      .ghosttyCommand, .openPullRequest, .markPullRequestReady, .mergePullRequest,
+      .closePullRequest, .copyFailingJobURL, .copyCiFailureLogs, .rerunFailedJobs,
+      .openFailingCheckDetails, .runScript, .stopScript:
       return nil
-  #endif
+    #if DEBUG
+      case .debugTestToast:
+        return nil
+    #endif
+    }
   }
-}
 
-private func scriptDelegateAction(
-  for kind: CommandPaletteItem.Kind
-) -> CommandPaletteFeature.Delegate? {
-  switch kind {
-  case .runScript(let definition):
-    return .runScript(definition)
-  case .stopScript(let scriptID, let name):
-    return .stopScript(scriptID, name: name)
-  default:
-    return nil
-  }
-}
-
-private func pullRequestDelegateAction(
-  for kind: CommandPaletteItem.Kind
-) -> CommandPaletteFeature.Delegate? {
-  switch kind {
-  case .openPullRequest(let worktreeID):
-    return .openPullRequest(worktreeID)
-  case .markPullRequestReady(let worktreeID):
-    return .markPullRequestReady(worktreeID)
-  case .mergePullRequest(let worktreeID):
-    return .mergePullRequest(worktreeID)
-  case .closePullRequest(let worktreeID):
-    return .closePullRequest(worktreeID)
-  case .copyFailingJobURL(let worktreeID):
-    return .copyFailingJobURL(worktreeID)
-  case .copyCiFailureLogs(let worktreeID):
-    return .copyCiFailureLogs(worktreeID)
-  case .rerunFailedJobs(let worktreeID):
-    return .rerunFailedJobs(worktreeID)
-  case .openFailingCheckDetails(let worktreeID):
-    return .openFailingCheckDetails(worktreeID)
-  case .layoutCommand,
-    .worktreeSelect,
-    .checkForUpdates,
-    .openSettings,
-    .newWorktree,
-    .openRepository,
-    .addRemoteRepository,
-    .removeWorktree,
-    .archiveWorktree,
-    .renameBranch,
-    .customizeRepositoryAppearance,
-    .customizeWorktreeAppearance,
-    .viewArchivedWorktrees,
-    .refreshWorktrees,
-    .ghosttyCommand,
-    .toggleWindowMode,
-    .runScript,
-    .stopScript:
-    return nil
-  #if DEBUG
-    case .debugTestToast:
+  private static func scriptDelegateAction(
+    for kind: CommandPaletteItem.Kind
+  ) -> CommandPaletteFeature.Delegate? {
+    switch kind {
+    case .runScript(let definition):
+      return .runScript(definition)
+    case .stopScript(let scriptID, let name):
+      return .stopScript(scriptID, name: name)
+    default:
       return nil
-  #endif
+    }
   }
-}
 
-private func scriptItems(
-  scripts: [ScriptDefinition],
-  runningScriptIDs: Set<UUID>
-) -> [CommandPaletteItem] {
-  var items: [CommandPaletteItem] = []
-  for script in scripts {
-    let trimmed = script.command.trimmingCharacters(in: .whitespacesAndNewlines)
-    if runningScriptIDs.contains(script.id) {
-      items.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.stopScript(script.id),
-          title: "Stop: \(script.displayName)",
-          subtitle: nil,
-          kind: .stopScript(script.id, name: script.displayName),
-          priorityTier: 0
+  private static func pullRequestDelegateAction(
+    for kind: CommandPaletteItem.Kind
+  ) -> CommandPaletteFeature.Delegate? {
+    switch kind {
+    case .openPullRequest(let worktreeID):
+      return .openPullRequest(worktreeID)
+    case .markPullRequestReady(let worktreeID):
+      return .markPullRequestReady(worktreeID)
+    case .mergePullRequest(let worktreeID):
+      return .mergePullRequest(worktreeID)
+    case .closePullRequest(let worktreeID):
+      return .closePullRequest(worktreeID)
+    case .copyFailingJobURL(let worktreeID):
+      return .copyFailingJobURL(worktreeID)
+    case .copyCiFailureLogs(let worktreeID):
+      return .copyCiFailureLogs(worktreeID)
+    case .rerunFailedJobs(let worktreeID):
+      return .rerunFailedJobs(worktreeID)
+    case .openFailingCheckDetails(let worktreeID):
+      return .openFailingCheckDetails(worktreeID)
+    case .layoutCommand,
+      .worktreeSelect,
+      .checkForUpdates,
+      .openSettings,
+      .newWorktree,
+      .openRepository,
+      .addRemoteRepository,
+      .removeWorktree,
+      .archiveWorktree,
+      .renameBranch,
+      .customizeRepositoryAppearance,
+      .customizeWorktreeAppearance,
+      .viewArchivedWorktrees,
+      .refreshWorktrees,
+      .ghosttyCommand,
+      .toggleWindowMode,
+      .runScript,
+      .stopScript:
+      return nil
+    #if DEBUG
+      case .debugTestToast:
+        return nil
+    #endif
+    }
+  }
+
+  private static func scriptItems(
+    scripts: [ScriptDefinition],
+    runningScriptIDs: Set<UUID>
+  ) -> [CommandPaletteItem] {
+    var items: [CommandPaletteItem] = []
+    for script in scripts {
+      let trimmed = script.command.trimmingCharacters(in: .whitespacesAndNewlines)
+      if runningScriptIDs.contains(script.id) {
+        items.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.stopScript(script.id),
+            title: "Stop: \(script.displayName)",
+            subtitle: nil,
+            kind: .stopScript(script.id, name: script.displayName),
+            priorityTier: 0
+          )
         )
-      )
-    } else if trimmed.isEmpty {
-      // Surface unconfigured scripts as discoverable entries; picking one
-      // navigates to the settings pane (handled in `runNamedScript`).
-      items.append(
-        CommandPaletteItem(
-          id: CommandPaletteItemID.runScript(script.id),
-          title: "Configure: \(script.displayName)",
-          subtitle: "No command, opens Settings.",
-          kind: .runScript(script),
-          priorityTier: CommandPaletteItem.defaultPriorityTier + 50
+      } else if trimmed.isEmpty {
+        // Surface unconfigured scripts as discoverable entries; picking one
+        // navigates to the settings pane (handled in `runNamedScript`).
+        items.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.runScript(script.id),
+            title: "Configure: \(script.displayName)",
+            subtitle: "No command, opens Settings.",
+            kind: .runScript(script),
+            priorityTier: CommandPaletteItem.defaultPriorityTier + 50
+          )
         )
-      )
-    } else {
+      } else {
+        items.append(
+          CommandPaletteItem(
+            id: CommandPaletteItemID.runScript(script.id),
+            title: "Run: \(script.displayName)",
+            subtitle: nil,
+            kind: .runScript(script)
+          )
+        )
+      }
+    }
+    return items
+  }
+
+  private static func ghosttyCommandItems(_ commands: [GhosttyCommand]) -> [CommandPaletteItem] {
+    var items: [CommandPaletteItem] = []
+    items.reserveCapacity(commands.count)
+    for command in commands {
+      // Topology and search entries are owned by the app's own menus and chords;
+      // their surface-emitted actions are ignored, so drop the Ghostty entries.
+      guard !command.isTopologyCommand, !command.isSearchCommand else { continue }
+      let subtitle = command.description.trimmingCharacters(in: .whitespacesAndNewlines)
       items.append(
         CommandPaletteItem(
-          id: CommandPaletteItemID.runScript(script.id),
-          title: "Run: \(script.displayName)",
-          subtitle: nil,
-          kind: .runScript(script)
+          id: CommandPaletteItemID.ghosttyCommand(command),
+          title: command.title,
+          subtitle: subtitle.isEmpty ? nil : subtitle,
+          kind: .ghosttyCommand(command.action),
+          priorityTier: CommandPaletteItem.defaultPriorityTier + 100
         )
       )
     }
+    return items
   }
-  return items
-}
-
-private func ghosttyCommandItems(_ commands: [GhosttyCommand]) -> [CommandPaletteItem] {
-  var items: [CommandPaletteItem] = []
-  items.reserveCapacity(commands.count)
-  for command in commands {
-    // Topology and search entries are owned by the app's own menus and chords;
-    // their surface-emitted actions are ignored, so drop the Ghostty entries.
-    guard !command.isTopologyCommand, !command.isSearchCommand else { continue }
-    let subtitle = command.description.trimmingCharacters(in: .whitespacesAndNewlines)
-    items.append(
-      CommandPaletteItem(
-        id: CommandPaletteItemID.ghosttyCommand(command),
-        title: command.title,
-        subtitle: subtitle.isEmpty ? nil : subtitle,
-        kind: .ghosttyCommand(command.action),
-        priorityTier: CommandPaletteItem.defaultPriorityTier + 100
-      )
-    )
-  }
-  return items
 }
 
 extension CommandPaletteFeature.State {
@@ -1070,15 +1076,17 @@ extension CommandPaletteFeature.State {
   }
 }
 
-private func loadRecency(into state: inout CommandPaletteFeature.State) {
-  @Shared(.appStorage("commandPaletteItemRecency")) var recency: [String: Double] = [:]
-  state.recencyByItemID = recency
-}
+extension CommandPaletteFeature {
+  private static func loadRecency(into state: inout CommandPaletteFeature.State) {
+    @Shared(.appStorage("commandPaletteItemRecency")) var recency: [String: Double] = [:]
+    state.recencyByItemID = recency
+  }
 
-private func saveRecency(_ recencyByItemID: [CommandPaletteItem.ID: TimeInterval]) {
-  @Shared(.appStorage("commandPaletteItemRecency")) var recency: [String: Double] = [:]
-  $recency.withLock {
-    $0 = recencyByItemID
+  private static func saveRecency(_ recencyByItemID: [CommandPaletteItem.ID: TimeInterval]) {
+    @Shared(.appStorage("commandPaletteItemRecency")) var recency: [String: Double] = [:]
+    $recency.withLock {
+      $0 = recencyByItemID
+    }
   }
 }
 
@@ -1459,7 +1467,7 @@ private struct CommandPaletteFuzzyScorer {
   }
 
   private func recencyScore(for item: CommandPaletteItem) -> Double {
-    commandPaletteRecencyScore(item, recencyByID: recencyByID, now: now)
+    CommandPaletteFeature.commandPaletteRecencyScore(item, recencyByID: recencyByID, now: now)
   }
 
   private func scoreFuzzy(

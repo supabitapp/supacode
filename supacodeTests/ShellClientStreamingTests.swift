@@ -114,9 +114,9 @@ struct ShellClientStreamingTests {
     // A lone trailing CR could be the first half of a CRLF split across reads;
     // it must be buffered, not emitted as a phantom empty line before the LF.
     var buffer = Data("a\r".utf8)
-    #expect(consumeLines(from: &buffer).isEmpty)
+    #expect(ShellClient.consumeLines(from: &buffer).isEmpty)
     buffer.append(Data("\nb\r\n".utf8))
-    #expect(consumeLines(from: &buffer) == ["a", "b"])
+    #expect(ShellClient.consumeLines(from: &buffer) == ["a", "b"])
   }
 
   @Test func runStreamYieldsLinesBeforeProcessFinishes() async throws {

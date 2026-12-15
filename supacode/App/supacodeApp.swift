@@ -38,7 +38,7 @@ final class SupacodeAppDelegate: NSObject, NSApplicationDelegate {
       }
       // Route taps on delivered system notifications through the store
       // so they follow the same dispatch path as URL-scheme deeplinks.
-      setSystemNotificationTapHandler { [weak appStore] url in
+      SystemNotificationClient.setTapHandler { [weak appStore] url in
         appStore?.send(.deeplinkReceived(url))
       }
     }

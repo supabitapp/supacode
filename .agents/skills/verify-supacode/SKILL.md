@@ -124,6 +124,39 @@ agent-desktop find --window-id "$WID" --surface sheet --role button --count   # 
 
 The `click` reports `ACTION_FAILED` because the alert disappears under it. Trust the follow-up `find`, not the click's exit status.
 
+## Relaunch
+
+```bash
+$S relaunch <run>
+```
+
+Relaunch quits the app with an AppleScript `quit` event, waits up to 30 seconds for the pid to exit, and starts the same build again on the run's config dir, zmx dir, and UserDefaults. It then waits for the socket, the seed repo, and the main window, and records the new pid and window. Worktree, pane, and tab ids persist, so a recipe can compare `pane list`, `tab list`, and `$S sessions <run>` across it. The pid, socket, and window id change, so read them again from `$S env <run>`. The seeded config keeps terminal sessions on quit, as the default settings do. Teardown still kills them.
+
+## Journeys
+
+A journey is a recipe the helper runs and checks, so it cannot drift from the app the way a prose step can.
+
+```bash
+$S journey terminal-restore
+```
+
+`journey <name>` launches its own run, runs `journeys/<name>.sh`, tears the run down, and exits `0` only when every check passed and teardown restored everything. A failed check stops the journey, prints the expected and actual values, and still tears down. A `SIGTERM` or `SIGHUP` to the helper also ends in a teardown, once the launch in flight has finished. A `SIGKILL` leaves the run behind, and the next launch names the `teardown` command that clears it.
+
+Inside a journey, `S`, `RUN`, `STATE`, and `EVIDENCE` are set, and `scripts/journey-lib.sh` provides these helpers:
+
+| Helper | Does |
+|--------|------|
+| `cli <args>` | Runs `$S cli $RUN -- <args>`. |
+| `step <text>` | Prints a heading for the steps that follow. |
+| `expect_eq <label> <actual> <expected>` | Prints `ok` or fails the journey. |
+| `expect_ne <label> <first> <second>` | Fails the journey when the two values are equal. |
+| `collect <name>` | Polls up to 20 seconds for a non-empty `STATE/<name>`, copies it to `EVIDENCE/<name>`, or fails the journey. |
+| `shot <name>` | Waits one second, then writes `EVIDENCE/<name>.png`. |
+
+A command typed into a tab is parsed again by the user's login shell. Have it write under `$STATE`, which is `/tmp/sv-<run>` and holds no shell metacharacters, then `collect` the file. Never put `$EVIDENCE` or another checkout path into a typed command.
+
+When a feature can be driven through the CLI, add a journey for it and point the feature file at the journey.
+
 ## Evidence
 
 Artifacts go to `<repo>/.build/verify-supacode/<run>/`. The directory is gitignored and survives teardown.
@@ -137,7 +170,7 @@ These are the proof standards:
 
 - Drive the user path. That is a CLI command or an accessibility action, never a test-only hook or a hand-edited `config.json`.
 - Capture before and after. Take a screenshot or AX dump before the action and another after it, plus the CLI transcript of the action itself.
-- Verify side effects off-screen too. A command typed into a tab must leave a file on disk that you `cat`. A created worktree must show in `git -C "$SEED_REPO" worktree list`. A closed tab's zmx session, `supa-<tab uuid, lowercased>`, must be gone from the run's zmx list: `ZMX_DIR="$ZMX" .build/DerivedData/Build/Products/Debug/supacode.app/Contents/Resources/zmx/zmx list --short`, with `ZMX` from `$S env <run>`. A bare `zmx list` reads the default session dir, not the run's.
+- Verify side effects off-screen too. A command typed into a tab must leave a file on disk that you `cat`. A created worktree must show in `git -C "$SEED_REPO" worktree list`. A closed tab's zmx session, `supa-<tab uuid, lowercased>`, must be gone from `$S sessions <run>`, which prints the run's session names one per line. A bare `zmx list` reads the default session dir, not the run's.
 - A feature with several entry points (menu, shortcut, CLI) is proven only for the paths you drove. Name those paths in your report.
 
 ## Cleanup
@@ -165,4 +198,4 @@ It never kills by process name. The evidence dir stays. Run teardown after every
 
 ## Helper reference
 
-`scripts/supacode-verify` is executable and has these commands: `launch`, `doctor <run>`, `cli <run> -- <args>`, `shot <run> <name> [window]`, `ax <run> <name> [window]`, `windows <run>`, `env <run>`, and `teardown <run>`. Each exits non-zero with a `supacode-verify:` message when its precondition fails, such as a dead pid or a missing socket.
+`scripts/supacode-verify` is executable and has these commands: `launch`, `relaunch <run>`, `journey <name>`, `doctor <run>`, `cli <run> -- <args>`, `sessions <run>`, `shot <run> <name> [window]`, `ax <run> <name> [window]`, `windows <run>`, `env <run>`, and `teardown <run>`. Each exits non-zero with a `supacode-verify:` message when its precondition fails, such as a dead pid or a missing socket.

@@ -148,6 +148,7 @@ struct RepositoriesFeatureRenameBranchTests {
     let store = TestStore(initialState: initial) {
       RepositoriesFeature()
     }
+    store.dependencies.gitClient.remoteInfo = { _ in nil }
     store.exhaustivity = .off(showSkippedAssertions: false)
 
     await store.send(

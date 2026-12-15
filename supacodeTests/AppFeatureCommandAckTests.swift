@@ -1198,6 +1198,7 @@ struct AppFeatureCommandAckTests {
     let (readFD, writeFD) = makePipe()
     defer { close(readFD) }
 
+    store.dependencies.gitClient.removeWorktree = { worktree, _ in worktree.workingDirectory }
     await store.send(
       .deeplink(
         .worktree(id: worktree.id, action: .delete),

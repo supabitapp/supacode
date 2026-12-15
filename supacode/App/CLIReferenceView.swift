@@ -7,19 +7,19 @@ struct CLIReferenceView: View {
       // swiftlint:disable line_length
       Section {
         Text(
-          "The \(code("supacode")) command is available in all Supacode terminal sessions. Run \(code("supacode --help")) for built-in usage information."
+          "The \(Text.code("supacode")) command is available in all Supacode terminal sessions. Run \(Text.code("supacode --help")) for built-in usage information."
         )
         .foregroundStyle(.secondary)
         Text(
-          "Inside a Supacode terminal, flags default to the current session's IDs. Outside, pass explicit IDs from \(code("supacode worktree list")) or \(code("supacode repo list"))."
+          "Inside a Supacode terminal, flags default to the current session's IDs. Outside, pass explicit IDs from \(Text.code("supacode worktree list")) or \(Text.code("supacode repo list"))."
         )
         .foregroundStyle(.secondary)
         Text(
-          "Commands that create resources (\(code("tab new")), \(code("pane split"))) print the new UUID to stdout. Capture it to target the resource afterward."
+          "Commands that create resources (\(Text.code("tab new")), \(Text.code("pane split"))) print the new UUID to stdout. Capture it to target the resource afterward."
         )
         .foregroundStyle(.secondary)
         Text(
-          "Pane and tab commands resolve an omitted \(code("-w")) / \(code("-p")) / \(code("-t")) from the focused target. The \(code("$SUPACODE_*_ID")) environment variables and the \(code("surface")) commands are deprecated and will be removed in the next release."
+          "Pane and tab commands resolve an omitted \(Text.code("-w")) / \(Text.code("-p")) / \(Text.code("-t")) from the focused target. The \(Text.code("$SUPACODE_*_ID")) environment variables and the \(Text.code("surface")) commands are deprecated and will be removed in the next release."
         )
         .foregroundStyle(.secondary)
         // swiftlint:enable line_length
@@ -238,7 +238,9 @@ private struct CLISection: View {
   }
 }
 
-/// Inline code fragment styled as monospaced primary foreground.
-private func code(_ value: String) -> Text {
-  Text(value).monospaced().foregroundStyle(.primary)
+extension Text {
+  /// Inline code fragment styled as monospaced primary foreground.
+  fileprivate static func code(_ value: String) -> Text {
+    Text(value).monospaced().foregroundStyle(.primary)
+  }
 }

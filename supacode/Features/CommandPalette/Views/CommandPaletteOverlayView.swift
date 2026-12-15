@@ -448,7 +448,7 @@ private struct CommandPaletteRowView: View {
         }
 
         if let shortcutIndex {
-          ShortcutSymbolsView(symbols: commandPaletteShortcutSymbols(for: shortcutIndex))
+          ShortcutSymbolsView(symbols: ["⌘", "\(shortcutIndex + 1)"])
             .foregroundStyle(.secondary)
         }
       }
@@ -542,7 +542,7 @@ private struct CommandPaletteRowView: View {
       return "\(base) (\(explicitShortcutLabel))"
     }
     if let shortcutIndex {
-      return "\(base) (\(commandPaletteShortcutLabel(for: shortcutIndex)))"
+      return "\(base) (Cmd+\(shortcutIndex + 1))"
     }
     return base
   }
@@ -643,12 +643,4 @@ private struct ShortcutSymbolsView: View {
       }
     }
   }
-}
-
-private func commandPaletteShortcutSymbols(for index: Int) -> [String] {
-  ["⌘", "\(index + 1)"]
-}
-
-private func commandPaletteShortcutLabel(for index: Int) -> String {
-  "Cmd+\(index + 1)"
 }

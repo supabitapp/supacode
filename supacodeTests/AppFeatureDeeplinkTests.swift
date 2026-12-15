@@ -1017,6 +1017,7 @@ struct AppFeatureDeeplinkTests {
     ) {
       AppFeature()
     }
+    store.dependencies.gitClient.removeWorktree = { worktree, _ in worktree.workingDirectory }
     store.exhaustivity = .off
 
     await store.send(.deeplink(.worktree(id: worktree.id, action: .delete)))
@@ -1958,6 +1959,7 @@ struct AppFeatureDeeplinkTests {
     let worktree = makeWorktree()
     let store = makeStore(worktree: worktree)
 
+    store.dependencies.gitClient.repoRoot = { _ in throw UnreachableGitRepository() }
     await store.send(.deeplink(.repoOpen(path: URL(fileURLWithPath: "/tmp/new-repo"))))
     await store.receive(\.repositories.openRepositories)
   }
@@ -1966,6 +1968,9 @@ struct AppFeatureDeeplinkTests {
     let worktree = makeWorktree()
     let store = makeStore(worktree: worktree)
 
+    store.dependencies.gitClient.branchInventory = { _, _ in throw UnreachableGitRepository() }
+    store.dependencies.gitClient.remoteNames = { _ in [] }
+    store.dependencies.gitClient.automaticWorktreeBaseRef = { _ in nil }
     await store.send(
       .deeplink(
         .repoWorktreeNew(
@@ -2753,6 +2758,7 @@ struct AppFeatureDeeplinkTests {
     ) {
       AppFeature()
     } withDependencies: {
+      $0.gitClient.localBranchNames = { _ in throw UnreachableGitRepository() }
       $0.uuid = .incrementing
     }
     store.exhaustivity = .off
@@ -2940,6 +2946,7 @@ struct AppFeatureDeeplinkTests {
     ) {
       AppFeature()
     } withDependencies: {
+      $0.gitClient.remoteNames = { _ in [] }
       $0.uuid = .incrementing
       $0.gitClient.localBranchNames = { _ in [] }
       $0.gitClient.isValidBranchName = { _, _ in true }

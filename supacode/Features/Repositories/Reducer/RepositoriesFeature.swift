@@ -2417,7 +2417,7 @@ struct RepositoriesFeature {
                 copyUntracked ? ((try? await gitClient.untrackedFileCount(repository.rootURL)) ?? 0) : 0
             }
             progress.stage = .creatingWorktree
-            var commandText = worktreeCreateCommand(
+            var commandText = Self.worktreeCreateCommand(
               baseDirectoryURL: worktreeBaseDirectory,
               name: name,
               copyFiles: (ignored: wtCopyIgnored, untracked: wtCopyUntracked),
@@ -5936,7 +5936,7 @@ struct RepositoriesFeature {
         TextState("Dismiss")
       }
     } message: {
-      TextState("\(subtitle)\n\n\(blockingScriptExitMessage(exitCode))")
+      TextState("\(subtitle)\n\n\(Self.blockingScriptExitMessage(exitCode))")
     }
   }
 
@@ -6713,64 +6713,63 @@ extension RepositoriesFeature.State {
   }
 }
 
-private nonisolated func blockingScriptExitMessage(_ exitCode: Int) -> String {
-  switch exitCode {
-  case 1: return "Script failed (exit code 1)."
-  case 126: return "Permission denied (exit code 126)."
-  case 127: return "Command not found (exit code 127)."
-  case 129...: return "Script killed by signal \(exitCode - 128) (exit code \(exitCode))."
-  default: return "Script exited with code \(exitCode)."
+extension RepositoriesFeature {
+  private nonisolated static func blockingScriptExitMessage(_ exitCode: Int) -> String {
+    switch exitCode {
+    case 1: return "Script failed (exit code 1)."
+    case 126: return "Permission denied (exit code 126)."
+    case 127: return "Command not found (exit code 127)."
+    case 129...: return "Script killed by signal \(exitCode - 128) (exit code \(exitCode))."
+    default: return "Script exited with code \(exitCode)."
+    }
   }
-}
 
-// swiftlint:disable:next function_parameter_count
-private nonisolated func worktreeCreateCommand(
-  baseDirectoryURL: URL,
-  name: String,
-  copyFiles: (ignored: Bool, untracked: Bool),
-  baseRef: String,
-  upstream: WorktreeUpstreamPreference,
-  directoryOverride: URL?
-) -> String {
-  let baseDir = baseDirectoryURL.path(percentEncoded: false)
-  var parts = ["wt", "--base-dir", baseDir, "sw"]
-  if copyFiles.ignored {
-    parts.append("--copy-ignored")
+  // swiftlint:disable:next function_parameter_count
+  private nonisolated static func worktreeCreateCommand(
+    baseDirectoryURL: URL,
+    name: String,
+    copyFiles: (ignored: Bool, untracked: Bool),
+    baseRef: String,
+    upstream: WorktreeUpstreamPreference,
+    directoryOverride: URL?
+  ) -> String {
+    let baseDir = baseDirectoryURL.path(percentEncoded: false)
+    var parts = ["wt", "--base-dir", baseDir, "sw"]
+    if copyFiles.ignored {
+      parts.append("--copy-ignored")
+    }
+    if copyFiles.untracked {
+      parts.append("--copy-untracked")
+    }
+    if !baseRef.isEmpty {
+      parts.append("--from")
+      parts.append(baseRef)
+    }
+    if let directoryOverride {
+      parts.append("--path")
+      parts.append(directoryOverride.path(percentEncoded: false))
+    }
+    if copyFiles.ignored || copyFiles.untracked {
+      parts.append("--verbose")
+    }
+    parts.append(name)
+    switch upstream {
+    case .automatic:
+      break
+    case .unset:
+      parts.append(contentsOf: ["&&", "git", "branch", "--unset-upstream", name])
+    case .branch(let ref):
+      parts.append(contentsOf: ["&&", "git", "branch", "--set-upstream-to", ref, name])
+    }
+    return parts.map(displayToken).joined(separator: " ")
   }
-  if copyFiles.untracked {
-    parts.append("--copy-untracked")
-  }
-  if !baseRef.isEmpty {
-    parts.append("--from")
-    parts.append(baseRef)
-  }
-  if let directoryOverride {
-    parts.append("--path")
-    parts.append(directoryOverride.path(percentEncoded: false))
-  }
-  if copyFiles.ignored || copyFiles.untracked {
-    parts.append("--verbose")
-  }
-  parts.append(name)
-  switch upstream {
-  case .automatic:
-    break
-  case .unset:
-    parts.append(contentsOf: ["&&", "git", "branch", "--unset-upstream", name])
-  case .branch(let ref):
-    parts.append(contentsOf: ["&&", "git", "branch", "--set-upstream-to", ref, name])
-  }
-  return parts.map(shellQuote).joined(separator: " ")
-}
 
-private nonisolated func shellQuote(_ value: String) -> String {
-  let needsQuoting = value.contains { character in
-    character.isWhitespace || character == "\"" || character == "'" || character == "\\"
+  private nonisolated static func displayToken(_ value: String) -> String {
+    let needsQuoting = value.contains { character in
+      character.isWhitespace || character == "\"" || character == "'" || character == "\\"
+    }
+    return needsQuoting ? SSHCommand.shellQuote(value) : value
   }
-  guard needsQuoting else {
-    return value
-  }
-  return "'\(value.replacing("'", with: "'\"'\"'"))'"
 }
 
 extension RepositoriesFeature.State {

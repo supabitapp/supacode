@@ -127,7 +127,7 @@ public nonisolated struct ShellClient: Sendable {
 nonisolated extension ShellClient: DependencyKey {
   public nonisolated static let live = ShellClient(
     run: { executableURL, arguments, currentDirectoryURL in
-      try await runProcess(
+      try await Self.runProcess(
         executableURL: executableURL,
         arguments: arguments,
         currentDirectoryURL: currentDirectoryURL
@@ -140,21 +140,21 @@ nonisolated extension ShellClient: DependencyKey {
         currentDirectoryURL: currentDirectoryURL,
         log: log
       )
-      return try await runProcess(
+      return try await Self.runProcess(
         executableURL: invocation.shell,
         arguments: invocation.arguments,
         currentDirectoryURL: currentDirectoryURL
       )
     },
     runStream: { executableURL, arguments, currentDirectoryURL in
-      runProcessStream(
+      Self.runProcessStream(
         executableURL: executableURL,
         arguments: arguments,
         currentDirectoryURL: currentDirectoryURL
       )
     },
     runLoginStreamImpl: { executableURL, arguments, currentDirectoryURL, log in
-      runLoginProcessHandle(
+      Self.runLoginProcessHandle(
         executableURL: executableURL,
         arguments: arguments,
         currentDirectoryURL: currentDirectoryURL,
@@ -162,7 +162,7 @@ nonisolated extension ShellClient: DependencyKey {
       ).events
     },
     runLoginProcessImpl: { executableURL, arguments, currentDirectoryURL, log in
-      runLoginProcessHandle(
+      Self.runLoginProcessHandle(
         executableURL: executableURL,
         arguments: arguments,
         currentDirectoryURL: currentDirectoryURL,
@@ -170,7 +170,7 @@ nonisolated extension ShellClient: DependencyKey {
       )
     },
     runDataImpl: { executableURL, arguments, currentDirectoryURL in
-      try await runProcessRawData(
+      try await Self.runProcessRawData(
         executableURL: executableURL,
         arguments: arguments,
         currentDirectoryURL: currentDirectoryURL
@@ -207,99 +207,103 @@ nonisolated extension DependencyValues {
 
 private nonisolated let shellLogger = SupaLogger("Shell")
 
-nonisolated private func runProcess(
-  executableURL: URL,
-  arguments: [String],
-  currentDirectoryURL: URL?
-) async throws -> ShellOutput {
-  let stream = runProcessStream(
-    executableURL: executableURL,
-    arguments: arguments,
-    currentDirectoryURL: currentDirectoryURL
-  )
-  let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
-  return try await collectOutput(from: stream, command: command)
-}
-
-nonisolated private func runProcessStream(
-  executableURL: URL,
-  arguments: [String],
-  currentDirectoryURL: URL?
-) -> AsyncThrowingStream<ShellStreamEvent, Error> {
-  runProcessHandle(
-    executableURL: executableURL,
-    arguments: arguments,
-    currentDirectoryURL: currentDirectoryURL
-  ).events
-}
-
-/// Runs a process capturing stdout as raw bytes (no line-normalization or
-/// boundary trim), so significant edge whitespace survives. Both pipes drain
-/// off-thread to EOF so neither fills its buffer and deadlocks the child.
-nonisolated private func runProcessRawData(
-  executableURL: URL,
-  arguments: [String],
-  currentDirectoryURL: URL?
-) async throws -> Data {
-  let process = Process()
-  process.executableURL = executableURL
-  process.arguments = arguments
-  process.currentDirectoryURL = currentDirectoryURL
-  let outputPipe = Pipe()
-  let errorPipe = Pipe()
-  process.standardInput = FileHandle.nullDevice
-  process.standardOutput = outputPipe
-  process.standardError = errorPipe
-  let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
-  let (exitEvents, exitContinuation) = AsyncStream<Int32>.makeStream()
-  process.terminationHandler = { finished in
-    exitContinuation.yield(finished.terminationStatus)
-    exitContinuation.finish()
-  }
-  try process.run()
-  // Drain concurrently with the exit wait; the deadline is a stall backstop, not
-  // an expected path (a blob read closes the pipe on exit).
-  async let stdoutData = ShellClient.readToEndOrDeadline(
-    from: outputPipe.fileHandleForReading, deadlineSeconds: rawDataReadDeadlineSeconds)
-  async let stderrData = ShellClient.readToEndOrDeadline(
-    from: errorPipe.fileHandleForReading, deadlineSeconds: rawDataReadDeadlineSeconds)
-  var exitCode: Int32 = EXIT_FAILURE
-  for await status in exitEvents {
-    exitCode = status
-  }
-  let stdout = await stdoutData
-  let stderr = await stderrData
-  guard exitCode == 0 else {
-    throw ShellClientError(
-      command: command,
-      stdout: String(bytes: stdout, encoding: .utf8) ?? "",
-      stderr: String(bytes: stderr, encoding: .utf8) ?? "",
-      exitCode: exitCode
+extension ShellClient {
+  nonisolated private static func runProcess(
+    executableURL: URL,
+    arguments: [String],
+    currentDirectoryURL: URL?
+  ) async throws -> ShellOutput {
+    let stream = runProcessStream(
+      executableURL: executableURL,
+      arguments: arguments,
+      currentDirectoryURL: currentDirectoryURL
     )
+    let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
+    return try await collectOutput(from: stream, command: command)
   }
-  return stdout
+
+  nonisolated private static func runProcessStream(
+    executableURL: URL,
+    arguments: [String],
+    currentDirectoryURL: URL?
+  ) -> AsyncThrowingStream<ShellStreamEvent, Error> {
+    runProcessHandle(
+      executableURL: executableURL,
+      arguments: arguments,
+      currentDirectoryURL: currentDirectoryURL
+    ).events
+  }
+
+  /// Runs a process capturing stdout as raw bytes (no line-normalization or
+  /// boundary trim), so significant edge whitespace survives. Both pipes drain
+  /// off-thread to EOF so neither fills its buffer and deadlocks the child.
+  nonisolated private static func runProcessRawData(
+    executableURL: URL,
+    arguments: [String],
+    currentDirectoryURL: URL?
+  ) async throws -> Data {
+    let process = Process()
+    process.executableURL = executableURL
+    process.arguments = arguments
+    process.currentDirectoryURL = currentDirectoryURL
+    let outputPipe = Pipe()
+    let errorPipe = Pipe()
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = outputPipe
+    process.standardError = errorPipe
+    let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
+    let (exitEvents, exitContinuation) = AsyncStream<Int32>.makeStream()
+    process.terminationHandler = { finished in
+      exitContinuation.yield(finished.terminationStatus)
+      exitContinuation.finish()
+    }
+    try process.run()
+    // Drain concurrently with the exit wait; the deadline is a stall backstop, not
+    // an expected path (a blob read closes the pipe on exit).
+    async let stdoutData = ShellClient.readToEndOrDeadline(
+      from: outputPipe.fileHandleForReading, deadlineSeconds: rawDataReadDeadlineSeconds)
+    async let stderrData = ShellClient.readToEndOrDeadline(
+      from: errorPipe.fileHandleForReading, deadlineSeconds: rawDataReadDeadlineSeconds)
+    var exitCode: Int32 = EXIT_FAILURE
+    for await status in exitEvents {
+      exitCode = status
+    }
+    let stdout = await stdoutData
+    let stderr = await stderrData
+    guard exitCode == 0 else {
+      throw ShellClientError(
+        command: command,
+        stdout: String(bytes: stdout, encoding: .utf8) ?? "",
+        stderr: String(bytes: stderr, encoding: .utf8) ?? "",
+        exitCode: exitCode
+      )
+    }
+    return stdout
+  }
 }
 
 private nonisolated let rawDataReadDeadlineSeconds: UInt64 = 30
 
-/// Wrap `executableURL` in a login shell and run it as a terminable process.
-nonisolated private func runLoginProcessHandle(
-  executableURL: URL,
-  arguments: [String],
-  currentDirectoryURL: URL?,
-  log: Bool
-) -> StreamingShellProcess {
-  let invocation = ShellClient.loginShellProcessInvocation(
-    executableURL: executableURL,
-    arguments: arguments,
-    currentDirectoryURL: currentDirectoryURL,
-    log: log
-  )
-  return runProcessHandle(
-    executableURL: invocation.shell,
-    arguments: invocation.arguments,
-    currentDirectoryURL: currentDirectoryURL
-  )
+extension ShellClient {
+  /// Wrap `executableURL` in a login shell and run it as a terminable process.
+  nonisolated private static func runLoginProcessHandle(
+    executableURL: URL,
+    arguments: [String],
+    currentDirectoryURL: URL?,
+    log: Bool
+  ) -> StreamingShellProcess {
+    let invocation = ShellClient.loginShellProcessInvocation(
+      executableURL: executableURL,
+      arguments: arguments,
+      currentDirectoryURL: currentDirectoryURL,
+      log: log
+    )
+    return runProcessHandle(
+      executableURL: invocation.shell,
+      arguments: invocation.arguments,
+      currentDirectoryURL: currentDirectoryURL
+    )
+  }
 }
 
 /// Shared launch / termination state for a `runProcessHandle` child, guarded by a
@@ -311,150 +315,152 @@ private nonisolated struct ProcessSignalState {
   var exited = false
 }
 
-/// SIGTERM a child, then SIGKILL after a short grace so a process that ignores
-/// SIGTERM (a stalled ssh) can't keep its task hung.
-nonisolated private func sendTerminationSignals(to pid: Int32) {
-  guard pid > 0 else { return }
-  kill(pid, SIGTERM)
-  Task.detached {
-    try? await Task.sleep(for: .seconds(2))
-    if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
-  }
-}
-
-/// Run a process, exposing both its event stream and an explicit `terminate`
-/// handle. `events` finishes only after the child exits, so a consumer that
-/// drains to completion after calling `terminate()` can clean up without
-/// racing the SIGTERM/SIGKILL teardown. Consumer-task cancellation still kills
-/// the child (so existing stream consumers keep their timeout behavior).
-nonisolated private func runProcessHandle(
-  executableURL: URL,
-  arguments: [String],
-  currentDirectoryURL: URL?
-) -> StreamingShellProcess {
-  // The pid is only known after `run()`, so a `terminate()` that arrives first
-  // sets a flag the launch honors. The `exited` flag suppresses signals once the
-  // process is reaped so we don't SIGTERM/SIGKILL a pid the OS may have reused.
-  let signalState = LockIsolated(ProcessSignalState())
-  let terminate: @Sendable () -> Void = {
-    let pid = signalState.withValue { state -> Int32 in
-      guard !state.exited else { return 0 }
-      state.terminateRequested = true
-      return state.pid
-    }
-    sendTerminationSignals(to: pid)
-  }
-  let events = AsyncThrowingStream<ShellStreamEvent, Error> { continuation in
+extension ShellClient {
+  /// SIGTERM a child, then SIGKILL after a short grace so a process that ignores
+  /// SIGTERM (a stalled ssh) can't keep its task hung.
+  nonisolated private static func sendTerminationSignals(to pid: Int32) {
+    guard pid > 0 else { return }
+    kill(pid, SIGTERM)
     Task.detached {
-      let outputAccumulator = ShellOutputAccumulator()
-      let process = Process()
-      process.executableURL = executableURL
-      process.arguments = arguments
-      process.currentDirectoryURL = currentDirectoryURL
-      let outputPipe = Pipe()
-      let errorPipe = Pipe()
-      process.standardInput = FileHandle.nullDevice
-      process.standardOutput = outputPipe
-      process.standardError = errorPipe
-      let outputHandle = outputPipe.fileHandleForReading
-      let errorHandle = errorPipe.fileHandleForReading
-      let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
-      // An async exit wait instead of waitUntilExit(): blocking would pin a
-      // cooperative-pool thread, and starve the main thread under the test
-      // main serial executor. Installed before run() so an instant exit can't
-      // slip past the handler.
-      let (exitEvents, exitContinuation) = AsyncStream<Int32>.makeStream()
-      process.terminationHandler = { process in
-        exitContinuation.yield(process.terminationStatus)
-        exitContinuation.finish()
-      }
-      do {
-        try process.run()
-        // Terminate the child only when the consuming task is cancelled (e.g. a
-        // remote load probe timing out); on normal completion the process already
-        // exited, so signalling its pid would risk a reused pid.
-        let pid = process.processIdentifier
-        let terminateRaced = signalState.withValue { state -> Bool in
-          state.pid = pid
-          return state.terminateRequested
-        }
-        if terminateRaced { sendTerminationSignals(to: pid) }
-        continuation.onTermination = { @Sendable termination in
-          guard case .cancelled = termination else { return }
-          // Skip the signal once the process is reaped so a cancel that races a
-          // natural exit never targets a reused pid.
-          sendTerminationSignals(to: signalState.withValue { $0.exited ? 0 : $0.pid })
-        }
-        let stdoutTask = Task.detached {
-          for await line in lineStream(from: outputHandle) {
-            await outputAccumulator.append(line, source: .stdout)
-            continuation.yield(
-              .line(
-                ShellStreamLine(
-                  source: .stdout,
-                  text: line
-                )
-              )
-            )
-          }
-        }
-        let stderrTask = Task.detached {
-          for await line in lineStream(from: errorHandle) {
-            await outputAccumulator.append(line, source: .stderr)
-            continuation.yield(
-              .line(
-                ShellStreamLine(
-                  source: .stderr,
-                  text: line
-                )
-              )
-            )
-          }
-        }
-        var terminationStatus: Int32 = EXIT_FAILURE
-        for await status in exitEvents {
-          terminationStatus = status
-        }
-        // The pid is reaped; stop any later terminate() from signalling it.
-        signalState.withValue { $0.exited = true }
-        await stdoutTask.value
-        await stderrTask.value
-        let output = await outputAccumulator.output(exitCode: terminationStatus)
-        if terminationStatus != 0 {
-          continuation.finish(
-            throwing: ShellClientError(
-              command: command,
-              stdout: output.stdout,
-              stderr: output.stderr,
-              exitCode: output.exitCode
-            )
-          )
-          return
-        }
-        continuation.yield(.finished(output))
-        continuation.finish()
-      } catch {
-        continuation.finish(throwing: error)
-      }
+      try? await Task.sleep(for: .seconds(2))
+      if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
     }
   }
-  return StreamingShellProcess(events: events, terminate: terminate)
-}
 
-nonisolated private func collectOutput(
-  from stream: AsyncThrowingStream<ShellStreamEvent, Error>,
-  command: String
-) async throws -> ShellOutput {
-  var finalOutput: ShellOutput?
-  for try await event in stream {
-    if case .finished(let output) = event {
-      finalOutput = output
+  /// Run a process, exposing both its event stream and an explicit `terminate`
+  /// handle. `events` finishes only after the child exits, so a consumer that
+  /// drains to completion after calling `terminate()` can clean up without
+  /// racing the SIGTERM/SIGKILL teardown. Consumer-task cancellation still kills
+  /// the child (so existing stream consumers keep their timeout behavior).
+  nonisolated private static func runProcessHandle(
+    executableURL: URL,
+    arguments: [String],
+    currentDirectoryURL: URL?
+  ) -> StreamingShellProcess {
+    // The pid is only known after `run()`, so a `terminate()` that arrives first
+    // sets a flag the launch honors. The `exited` flag suppresses signals once the
+    // process is reaped so we don't SIGTERM/SIGKILL a pid the OS may have reused.
+    let signalState = LockIsolated(ProcessSignalState())
+    let terminate: @Sendable () -> Void = {
+      let pid = signalState.withValue { state -> Int32 in
+        guard !state.exited else { return 0 }
+        state.terminateRequested = true
+        return state.pid
+      }
+      sendTerminationSignals(to: pid)
     }
+    let events = AsyncThrowingStream<ShellStreamEvent, Error> { continuation in
+      Task.detached {
+        let outputAccumulator = ShellOutputAccumulator()
+        let process = Process()
+        process.executableURL = executableURL
+        process.arguments = arguments
+        process.currentDirectoryURL = currentDirectoryURL
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = outputPipe
+        process.standardError = errorPipe
+        let outputHandle = outputPipe.fileHandleForReading
+        let errorHandle = errorPipe.fileHandleForReading
+        let command = ([executableURL.path(percentEncoded: false)] + arguments).joined(separator: " ")
+        // An async exit wait instead of waitUntilExit(): blocking would pin a
+        // cooperative-pool thread, and starve the main thread under the test
+        // main serial executor. Installed before run() so an instant exit can't
+        // slip past the handler.
+        let (exitEvents, exitContinuation) = AsyncStream<Int32>.makeStream()
+        process.terminationHandler = { process in
+          exitContinuation.yield(process.terminationStatus)
+          exitContinuation.finish()
+        }
+        do {
+          try process.run()
+          // Terminate the child only when the consuming task is cancelled (e.g. a
+          // remote load probe timing out); on normal completion the process already
+          // exited, so signalling its pid would risk a reused pid.
+          let pid = process.processIdentifier
+          let terminateRaced = signalState.withValue { state -> Bool in
+            state.pid = pid
+            return state.terminateRequested
+          }
+          if terminateRaced { sendTerminationSignals(to: pid) }
+          continuation.onTermination = { @Sendable termination in
+            guard case .cancelled = termination else { return }
+            // Skip the signal once the process is reaped so a cancel that races a
+            // natural exit never targets a reused pid.
+            sendTerminationSignals(to: signalState.withValue { $0.exited ? 0 : $0.pid })
+          }
+          let stdoutTask = Task.detached {
+            for await line in lineStream(from: outputHandle) {
+              await outputAccumulator.append(line, source: .stdout)
+              continuation.yield(
+                .line(
+                  ShellStreamLine(
+                    source: .stdout,
+                    text: line
+                  )
+                )
+              )
+            }
+          }
+          let stderrTask = Task.detached {
+            for await line in lineStream(from: errorHandle) {
+              await outputAccumulator.append(line, source: .stderr)
+              continuation.yield(
+                .line(
+                  ShellStreamLine(
+                    source: .stderr,
+                    text: line
+                  )
+                )
+              )
+            }
+          }
+          var terminationStatus: Int32 = EXIT_FAILURE
+          for await status in exitEvents {
+            terminationStatus = status
+          }
+          // The pid is reaped; stop any later terminate() from signalling it.
+          signalState.withValue { $0.exited = true }
+          await stdoutTask.value
+          await stderrTask.value
+          let output = await outputAccumulator.output(exitCode: terminationStatus)
+          if terminationStatus != 0 {
+            continuation.finish(
+              throwing: ShellClientError(
+                command: command,
+                stdout: output.stdout,
+                stderr: output.stderr,
+                exitCode: output.exitCode
+              )
+            )
+            return
+          }
+          continuation.yield(.finished(output))
+          continuation.finish()
+        } catch {
+          continuation.finish(throwing: error)
+        }
+      }
+    }
+    return StreamingShellProcess(events: events, terminate: terminate)
   }
-  guard let finalOutput else {
-    throw ShellClientError(command: command, stdout: "", stderr: "", exitCode: -1)
+
+  nonisolated private static func collectOutput(
+    from stream: AsyncThrowingStream<ShellStreamEvent, Error>,
+    command: String
+  ) async throws -> ShellOutput {
+    var finalOutput: ShellOutput?
+    for try await event in stream {
+      if case .finished(let output) = event {
+        finalOutput = output
+      }
+    }
+    guard let finalOutput else {
+      throw ShellClientError(command: command, stdout: "", stderr: "", exitCode: -1)
+    }
+    return finalOutput
   }
-  return finalOutput
 }
 
 nonisolated extension ShellClient {
@@ -565,7 +571,7 @@ nonisolated extension ShellClient {
     log: Bool
   ) -> (shell: URL, arguments: [String]) {
     let (shellURL, execCommand) = loginShellInvocation(
-      userShell: URL(fileURLWithPath: defaultShellPath()),
+      userShell: URL(fileURLWithPath: ShellClient.defaultShellPath()),
       workingDirectory: currentDirectoryURL
     )
     let shellArguments =
@@ -621,28 +627,30 @@ nonisolated extension ShellClient {
   }
 }
 
-public nonisolated func defaultShellPath() -> String {
-  if let env = ProcessInfo.processInfo.environment["SHELL"], !env.isEmpty {
-    shellLogger.info("Using SHELL env: \(env)")
-    return env
-  }
-
-  var pwd = passwd()
-  var result: UnsafeMutablePointer<passwd>?
-  let bufSize = sysconf(_SC_GETPW_R_SIZE_MAX)
-  let size = bufSize > 0 ? Int(bufSize) : 1024
-  var buffer = [CChar](repeating: 0, count: size)
-  let lookup = getpwuid_r(getuid(), &pwd, &buffer, buffer.count, &result)
-  if lookup == 0, let result, let shell = result.pointee.pw_shell {
-    let value = String(cString: shell)
-    if !value.isEmpty {
-      shellLogger.info("Using passwd shell: \(value)")
-      return value
+extension ShellClient {
+  public nonisolated static func defaultShellPath() -> String {
+    if let env = ProcessInfo.processInfo.environment["SHELL"], !env.isEmpty {
+      shellLogger.info("Using SHELL env: \(env)")
+      return env
     }
-  }
 
-  shellLogger.info("Using fallback: /bin/zsh")
-  return "/bin/zsh"
+    var pwd = passwd()
+    var result: UnsafeMutablePointer<passwd>?
+    let bufSize = sysconf(_SC_GETPW_R_SIZE_MAX)
+    let size = bufSize > 0 ? Int(bufSize) : 1024
+    var buffer = [CChar](repeating: 0, count: size)
+    let lookup = getpwuid_r(getuid(), &pwd, &buffer, buffer.count, &result)
+    if lookup == 0, let result, let shell = result.pointee.pw_shell {
+      let value = String(cString: shell)
+      if !value.isEmpty {
+        shellLogger.info("Using passwd shell: \(value)")
+        return value
+      }
+    }
+
+    shellLogger.info("Using fallback: /bin/zsh")
+    return "/bin/zsh"
+  }
 }
 
 private actor ShellOutputAccumulator {
@@ -672,56 +680,58 @@ private actor ShellOutputAccumulator {
   }
 }
 
-nonisolated private func lineStream(from handle: FileHandle) -> AsyncStream<String> {
-  AsyncStream { continuation in
-    let buffer = LockIsolated(Data())
-    handle.readabilityHandler = { readableHandle in
-      let chunk = readableHandle.availableData
-      if chunk.isEmpty {
-        readableHandle.readabilityHandler = nil
-        if let remainingLine = buffer.withValue({ data -> String? in
-          guard !data.isEmpty else {
-            return nil
+extension ShellClient {
+  nonisolated private static func lineStream(from handle: FileHandle) -> AsyncStream<String> {
+    AsyncStream { continuation in
+      let buffer = LockIsolated(Data())
+      handle.readabilityHandler = { readableHandle in
+        let chunk = readableHandle.availableData
+        if chunk.isEmpty {
+          readableHandle.readabilityHandler = nil
+          if let remainingLine = buffer.withValue({ data -> String? in
+            guard !data.isEmpty else {
+              return nil
+            }
+            let value = String(bytes: data, encoding: .utf8) ?? ""
+            data.removeAll(keepingCapacity: false)
+            return value
+          }) {
+            continuation.yield(remainingLine)
           }
-          let value = String(bytes: data, encoding: .utf8) ?? ""
-          data.removeAll(keepingCapacity: false)
-          return value
-        }) {
-          continuation.yield(remainingLine)
+          continuation.finish()
+          return
         }
-        continuation.finish()
-        return
+        let lines = buffer.withValue { data in
+          data.append(chunk)
+          return consumeLines(from: &data)
+        }
+        lines.forEach { continuation.yield($0) }
       }
-      let lines = buffer.withValue { data in
-        data.append(chunk)
-        return consumeLines(from: &data)
+      continuation.onTermination = { _ in
+        handle.readabilityHandler = nil
       }
-      lines.forEach { continuation.yield($0) }
-    }
-    continuation.onTermination = { _ in
-      handle.readabilityHandler = nil
     }
   }
-}
 
-nonisolated func consumeLines(from buffer: inout Data) -> [String] {
-  var lines: [String] = []
-  // Break on LF, CR, and CRLF so `\r`-rewritten progress (e.g. `git clone
-  // --progress`, which overwrites one line with carriage returns) streams live
-  // instead of only at LF phase boundaries.
-  while let breakIndex = buffer.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
-    // A lone trailing CR may be the first half of a CRLF split across two reads;
-    // leave it buffered so we never emit a phantom empty segment between them.
-    if buffer[breakIndex] == 0x0D, breakIndex == buffer.index(before: buffer.endIndex) {
-      break
+  nonisolated static func consumeLines(from buffer: inout Data) -> [String] {
+    var lines: [String] = []
+    // Break on LF, CR, and CRLF so `\r`-rewritten progress (e.g. `git clone
+    // --progress`, which overwrites one line with carriage returns) streams live
+    // instead of only at LF phase boundaries.
+    while let breakIndex = buffer.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
+      // A lone trailing CR may be the first half of a CRLF split across two reads;
+      // leave it buffered so we never emit a phantom empty segment between them.
+      if buffer[breakIndex] == 0x0D, breakIndex == buffer.index(before: buffer.endIndex) {
+        break
+      }
+      lines.append(String(bytes: buffer.prefix(upTo: breakIndex), encoding: .utf8) ?? "")
+      let afterBreak = buffer.index(after: breakIndex)
+      if buffer[breakIndex] == 0x0D, afterBreak < buffer.endIndex, buffer[afterBreak] == 0x0A {
+        buffer.removeSubrange(...afterBreak)
+      } else {
+        buffer.removeSubrange(...breakIndex)
+      }
     }
-    lines.append(String(bytes: buffer.prefix(upTo: breakIndex), encoding: .utf8) ?? "")
-    let afterBreak = buffer.index(after: breakIndex)
-    if buffer[breakIndex] == 0x0D, afterBreak < buffer.endIndex, buffer[afterBreak] == 0x0A {
-      buffer.removeSubrange(...afterBreak)
-    } else {
-      buffer.removeSubrange(...breakIndex)
-    }
+    return lines
   }
-  return lines
 }

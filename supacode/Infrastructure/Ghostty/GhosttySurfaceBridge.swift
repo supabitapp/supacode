@@ -27,21 +27,23 @@ struct GhosttyOpenURLRequest: Equatable {
   let url: URL
 }
 
-func ghosttyOpenURLRequest(
-  urlString: String?,
-  kind: ghostty_action_open_url_kind_e
-) -> GhosttyOpenURLRequest? {
-  guard let urlString = urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
-    !urlString.isEmpty
-  else { return nil }
-  let url: URL
-  if let candidate = URL(string: urlString), candidate.scheme != nil {
-    url = candidate
-  } else {
-    let expanded = NSString(string: urlString).expandingTildeInPath
-    url = URL(filePath: expanded).standardizedFileURL
+extension GhosttyOpenURLRequest {
+  init?(
+    urlString: String?,
+    kind: ghostty_action_open_url_kind_e
+  ) {
+    guard let urlString = urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !urlString.isEmpty
+    else { return nil }
+    let url: URL
+    if let candidate = URL(string: urlString), candidate.scheme != nil {
+      url = candidate
+    } else {
+      let expanded = NSString(string: urlString).expandingTildeInPath
+      url = URL(filePath: expanded).standardizedFileURL
+    }
+    self.init(kind: GhosttyOpenURLKind(kind), url: url)
   }
-  return GhosttyOpenURLRequest(kind: GhosttyOpenURLKind(kind), url: url)
 }
 
 @MainActor
@@ -466,7 +468,7 @@ final class GhosttySurfaceBridge {
       state.openUrlKind = openUrl.kind
       let rawUrl = string(from: openUrl.url, length: openUrl.len)
       state.openUrl = rawUrl
-      if let request = ghosttyOpenURLRequest(urlString: rawUrl, kind: openUrl.kind) {
+      if let request = GhosttyOpenURLRequest(urlString: rawUrl, kind: openUrl.kind) {
         SupaLogger("GhosttySurfaceBridge").debug("OPEN_URL raw=\(rawUrl ?? "nil") resolved=\(request.url)")
         NSWorkspace.shared.open(request.url)
       }

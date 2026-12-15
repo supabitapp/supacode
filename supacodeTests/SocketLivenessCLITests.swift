@@ -30,7 +30,7 @@ struct SocketLivenessCLITests {
       AgentHookSocketServer.sendQueryResponse(clientFD: clientFD, data: [["id": "wt%2Fone"]])
     }
 
-    let run = try await Self.runCLI(
+    let run = try await BundledCLI.run(
       arguments: ["worktree", "list", "--timeout", "30"],
       environment: ["SUPACODE_SOCKET_PATH": socketPath]
     )
@@ -62,7 +62,7 @@ struct SocketLivenessCLITests {
       }
     }
 
-    let run = try await Self.runCLI(arguments: ["socket"], environment: [:])
+    let run = try await BundledCLI.run(arguments: ["socket"], environment: [:])
 
     #expect(run.exitCode == 0, "CLI failed: \(run.standardError)")
     let listed = run.standardOutput.split(separator: "\n").map(String.init)
@@ -72,37 +72,5 @@ struct SocketLivenessCLITests {
     #expect(!listed.contains("\(directory)/pid-abc"))
     #expect(!listed.contains("\(directory)/pid-0"))
     #expect(!listed.contains("\(directory)/garbage"))
-  }
-
-  // MARK: - Helpers.
-
-  private struct Run {
-    let standardOutput: String
-    let standardError: String
-    let exitCode: Int32
-  }
-
-  private static func runCLI(arguments: [String], environment: [String: String]) async throws -> Run {
-    let executableURL = try #require(Bundle.main.resourceURL?.appending(path: "bin/supacode"))
-    try #require(FileManager.default.fileExists(atPath: executableURL.path(percentEncoded: false)))
-    let process = Process()
-    let output = Pipe()
-    let error = Pipe()
-    process.executableURL = executableURL
-    process.arguments = arguments
-    process.environment = ProcessInfo.processInfo.environment.merging(
-      environment,
-      uniquingKeysWith: { _, fixture in fixture }
-    )
-    process.standardOutput = output
-    process.standardError = error
-
-    try await process.runToExit()
-
-    return Run(
-      standardOutput: String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-      standardError: String(bytes: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-      exitCode: process.terminationStatus
-    )
   }
 }

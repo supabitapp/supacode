@@ -210,18 +210,18 @@ nonisolated extension GithubCLIClient: DependencyKey {
       fallbackExecutableURLs: fallbackExecutableURLs
     )
     return GithubCLIClient(
-      latestRun: latestRunFetcher(shell: shell, resolver: resolver),
-      resolveRemoteInfo: resolveRemoteInfoFetcher(shell: shell, resolver: resolver),
-      batchPullRequests: batchPullRequestsFetcher(shell: shell, resolver: resolver),
-      mergePullRequest: mergePullRequestFetcher(shell: shell, resolver: resolver),
-      closePullRequest: closePullRequestFetcher(shell: shell, resolver: resolver),
-      markPullRequestReady: markPullRequestReadyFetcher(shell: shell, resolver: resolver),
-      rerunFailedJobs: rerunFailedJobsFetcher(shell: shell, resolver: resolver),
-      failedRunLogs: failedRunLogsFetcher(shell: shell, resolver: resolver),
-      runLogs: runLogsFetcher(shell: shell, resolver: resolver),
-      isAvailable: isAvailableFetcher(shell: shell, resolver: resolver),
-      authStatus: authStatusFetcher(shell: shell, resolver: resolver),
-      authenticatedHosts: authenticatedHostsFetcher(shell: shell, resolver: resolver)
+      latestRun: Self.latestRunFetcher(shell: shell, resolver: resolver),
+      resolveRemoteInfo: Self.resolveRemoteInfoFetcher(shell: shell, resolver: resolver),
+      batchPullRequests: Self.batchPullRequestsFetcher(shell: shell, resolver: resolver),
+      mergePullRequest: Self.mergePullRequestFetcher(shell: shell, resolver: resolver),
+      closePullRequest: Self.closePullRequestFetcher(shell: shell, resolver: resolver),
+      markPullRequestReady: Self.markPullRequestReadyFetcher(shell: shell, resolver: resolver),
+      rerunFailedJobs: Self.rerunFailedJobsFetcher(shell: shell, resolver: resolver),
+      failedRunLogs: Self.failedRunLogsFetcher(shell: shell, resolver: resolver),
+      runLogs: Self.runLogsFetcher(shell: shell, resolver: resolver),
+      isAvailable: Self.isAvailableFetcher(shell: shell, resolver: resolver),
+      authStatus: Self.authStatusFetcher(shell: shell, resolver: resolver),
+      authenticatedHosts: Self.authenticatedHostsFetcher(shell: shell, resolver: resolver)
     )
   }
 
@@ -254,31 +254,33 @@ private struct GithubPullRequestsRequest: Sendable {
   let repo: String
 }
 
-nonisolated private func latestRunFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, String) async throws -> ForgeWorkflowRun? {
-  { repoRoot, branch in
-    let output = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "run",
-        "list",
-        "--branch",
-        branch,
-        "--limit",
-        "1",
-        "--json",
-        "databaseId,workflowName,name,displayTitle,status,conclusion,createdAt,updatedAt",
-      ],
-      repoRoot: repoRoot
-    )
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    // nil payload means no runs; a present-but-undecodable payload still throws.
-    let runs = try GithubCLIOutput.decodeIfPresent([ForgeWorkflowRun].self, from: output, decoder: decoder)
-    return runs?.first
+extension GithubCLIClient {
+  nonisolated private static func latestRunFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, String) async throws -> ForgeWorkflowRun? {
+    { repoRoot, branch in
+      let output = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "run",
+          "list",
+          "--branch",
+          branch,
+          "--limit",
+          "1",
+          "--json",
+          "databaseId,workflowName,name,displayTitle,status,conclusion,createdAt,updatedAt",
+        ],
+        repoRoot: repoRoot
+      )
+      let decoder = JSONDecoder()
+      decoder.dateDecodingStrategy = .iso8601
+      // nil payload means no runs; a present-but-undecodable payload still throws.
+      let runs = try GithubCLIOutput.decodeIfPresent([ForgeWorkflowRun].self, from: output, decoder: decoder)
+      return runs?.first
+    }
   }
 }
 
@@ -292,258 +294,260 @@ nonisolated private struct GithubRepoViewRemoteInfoResponse: Decodable, Sendable
   }
 }
 
-nonisolated private func resolveRemoteInfoFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL) async -> GithubRemoteInfo? {
-  { repoRoot in
-    let output: String
-    do {
-      output = try await runGh(
-        shell: shell,
-        resolver: resolver,
-        arguments: ["repo", "view", "--json", "owner,name,url"],
-        repoRoot: repoRoot
+extension GithubCLIClient {
+  nonisolated private static func resolveRemoteInfoFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL) async -> GithubRemoteInfo? {
+    { repoRoot in
+      let output: String
+      do {
+        output = try await runGh(
+          shell: shell,
+          resolver: resolver,
+          arguments: ["repo", "view", "--json", "owner,name,url"],
+          repoRoot: repoRoot
+        )
+      } catch {
+        return nil
+      }
+      // nil contract: decodeIfPresent tolerates leading shell noise and logs a present-but-undecodable
+      // payload before throwing, which `try?` collapses back to nil.
+      guard
+        let response = try? GithubCLIOutput.decodeIfPresent(
+          GithubRepoViewRemoteInfoResponse.self,
+          from: output
+        )
+      else {
+        return nil
+      }
+      let host = hostFromRepoViewURL(response.url) ?? "github.com"
+      guard !response.owner.login.isEmpty, !response.name.isEmpty else {
+        return nil
+      }
+      return GithubRemoteInfo(
+        host: host,
+        owner: response.owner.login,
+        repo: response.name
       )
-    } catch {
-      return nil
     }
-    // nil contract: decodeIfPresent tolerates leading shell noise and logs a present-but-undecodable
-    // payload before throwing, which `try?` collapses back to nil.
-    guard
-      let response = try? GithubCLIOutput.decodeIfPresent(
-        GithubRepoViewRemoteInfoResponse.self,
-        from: output
-      )
+  }
+
+  nonisolated private static func hostFromRepoViewURL(_ urlString: String?) -> String? {
+    guard let urlString, !urlString.isEmpty,
+      let url = URL(string: urlString),
+      let host = url.host,
+      !host.isEmpty
     else {
       return nil
     }
-    let host = hostFromRepoViewURL(response.url) ?? "github.com"
-    guard !response.owner.login.isEmpty, !response.name.isEmpty else {
-      return nil
+    return host
+  }
+
+  nonisolated private static func repoSlug(for remote: GithubRemoteInfo) -> String {
+    "\(remote.host)/\(remote.owner)/\(remote.repo)"
+  }
+
+  nonisolated private static func batchPullRequestsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (String, String, String, [String]) async throws -> [String: ForgePullRequest] {
+    { host, owner, repo, branches in
+      let dedupedBranches = deduplicatedBranches(branches)
+      guard !dedupedBranches.isEmpty else {
+        return [:]
+      }
+      let request = GithubPullRequestsRequest(host: host, owner: owner, repo: repo)
+      let chunks = makeBranchChunks(
+        dedupedBranches,
+        chunkSize: batchPullRequestsChunkSize
+      )
+      let chunkResults = try await loadPullRequestChunks(
+        shell: shell,
+        resolver: resolver,
+        request: request,
+        chunks: chunks
+      )
+      return mergePullRequestChunkResults(
+        chunkResults,
+        chunkCount: chunks.count
+      )
     }
-    return GithubRemoteInfo(
-      host: host,
-      owner: response.owner.login,
-      repo: response.name
-    )
   }
-}
 
-nonisolated private func hostFromRepoViewURL(_ urlString: String?) -> String? {
-  guard let urlString, !urlString.isEmpty,
-    let url = URL(string: urlString),
-    let host = url.host,
-    !host.isEmpty
-  else {
-    return nil
-  }
-  return host
-}
-
-nonisolated private func repoSlug(for remote: GithubRemoteInfo) -> String {
-  "\(remote.host)/\(remote.owner)/\(remote.repo)"
-}
-
-nonisolated private func batchPullRequestsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (String, String, String, [String]) async throws -> [String: ForgePullRequest] {
-  { host, owner, repo, branches in
-    let dedupedBranches = deduplicatedBranches(branches)
-    guard !dedupedBranches.isEmpty else {
-      return [:]
-    }
-    let request = GithubPullRequestsRequest(host: host, owner: owner, repo: repo)
-    let chunks = makeBranchChunks(
-      dedupedBranches,
-      chunkSize: batchPullRequestsChunkSize
-    )
-    let chunkResults = try await loadPullRequestChunks(
-      shell: shell,
-      resolver: resolver,
-      request: request,
-      chunks: chunks
-    )
-    return mergePullRequestChunkResults(
-      chunkResults,
-      chunkCount: chunks.count
-    )
-  }
-}
-
-nonisolated private func mergePullRequestFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, GithubRemoteInfo?, Int, PullRequestMergeStrategy) async throws -> Void {
-  { repoRoot, remote, pullRequestNumber, strategy in
-    var arguments: [String] = ["pr", "merge", "\(pullRequestNumber)", "--\(strategy.ghArgument)"]
-    if let remote {
-      arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
-    }
-    _ = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: arguments,
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func closePullRequestFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, GithubRemoteInfo?, Int) async throws -> Void {
-  { repoRoot, remote, pullRequestNumber in
-    var arguments: [String] = ["pr", "close", "\(pullRequestNumber)"]
-    if let remote {
-      arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
-    }
-    _ = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: arguments,
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func markPullRequestReadyFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, GithubRemoteInfo?, Int) async throws -> Void {
-  { repoRoot, remote, pullRequestNumber in
-    var arguments: [String] = ["pr", "ready", "\(pullRequestNumber)"]
-    if let remote {
-      arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
-    }
-    _ = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: arguments,
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func rerunFailedJobsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, Int) async throws -> Void {
-  { repoRoot, runID in
-    _ = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "run",
-        "rerun",
-        "\(runID)",
-        "--failed",
-      ],
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func failedRunLogsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, Int) async throws -> String {
-  { repoRoot, runID in
-    try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "run",
-        "view",
-        "\(runID)",
-        "--log-failed",
-      ],
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func runLogsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, Int) async throws -> String {
-  { repoRoot, runID in
-    try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "run",
-        "view",
-        "\(runID)",
-        "--log",
-      ],
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func isAvailableFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable () async -> Bool {
-  {
-    do {
+  nonisolated private static func mergePullRequestFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, GithubRemoteInfo?, Int, PullRequestMergeStrategy) async throws -> Void {
+    { repoRoot, remote, pullRequestNumber, strategy in
+      var arguments: [String] = ["pr", "merge", "\(pullRequestNumber)", "--\(strategy.ghArgument)"]
+      if let remote {
+        arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
+      }
       _ = try await runGh(
         shell: shell,
         resolver: resolver,
-        arguments: ["--version"],
+        arguments: arguments,
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func closePullRequestFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, GithubRemoteInfo?, Int) async throws -> Void {
+    { repoRoot, remote, pullRequestNumber in
+      var arguments: [String] = ["pr", "close", "\(pullRequestNumber)"]
+      if let remote {
+        arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
+      }
+      _ = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: arguments,
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func markPullRequestReadyFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, GithubRemoteInfo?, Int) async throws -> Void {
+    { repoRoot, remote, pullRequestNumber in
+      var arguments: [String] = ["pr", "ready", "\(pullRequestNumber)"]
+      if let remote {
+        arguments.append(contentsOf: ["--repo", repoSlug(for: remote)])
+      }
+      _ = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: arguments,
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func rerunFailedJobsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, Int) async throws -> Void {
+    { repoRoot, runID in
+      _ = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "run",
+          "rerun",
+          "\(runID)",
+          "--failed",
+        ],
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func failedRunLogsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, Int) async throws -> String {
+    { repoRoot, runID in
+      try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "run",
+          "view",
+          "\(runID)",
+          "--log-failed",
+        ],
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func runLogsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, Int) async throws -> String {
+    { repoRoot, runID in
+      try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "run",
+          "view",
+          "\(runID)",
+          "--log",
+        ],
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func isAvailableFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable () async -> Bool {
+    {
+      do {
+        _ = try await runGh(
+          shell: shell,
+          resolver: resolver,
+          arguments: ["--version"],
+          repoRoot: nil
+        )
+        return true
+      } catch {
+        return false
+      }
+    }
+  }
+
+  nonisolated private static func authStatusFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable () async throws -> GithubAuthStatus? {
+    {
+      let output = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: ["auth", "status", "--json", "hosts"],
         repoRoot: nil
       )
-      return true
-    } catch {
-      return false
+      let response = try GithubCLIOutput.decode(GithubAuthStatusResponse.self, from: output)
+      guard let active = GithubAuthStatusParsing.activeAccount(in: response) else {
+        return nil
+      }
+      return GithubAuthStatus(username: active.login, host: active.host)
     }
   }
-}
 
-nonisolated private func authStatusFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable () async throws -> GithubAuthStatus? {
-  {
-    let output = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: ["auth", "status", "--json", "hosts"],
-      repoRoot: nil
-    )
-    let response = try GithubCLIOutput.decode(GithubAuthStatusResponse.self, from: output)
-    guard let active = GithubAuthStatusParsing.activeAccount(in: response) else {
-      return nil
+  nonisolated private static func authenticatedHostsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable () async throws -> Set<String> {
+    {
+      let output = try await runGh(
+        shell: shell,
+        resolver: resolver,
+        arguments: ["auth", "status", "--json", "hosts"],
+        repoRoot: nil
+      )
+      let response = try GithubCLIOutput.decode(GithubAuthStatusResponse.self, from: output)
+      var hosts = Set<String>()
+      for (host, accounts) in response.hosts where !accounts.isEmpty {
+        hosts.insert(host.lowercased())
+      }
+      return hosts
     }
-    return GithubAuthStatus(username: active.login, host: active.host)
   }
-}
 
-nonisolated private func authenticatedHostsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable () async throws -> Set<String> {
-  {
-    let output = try await runGh(
-      shell: shell,
-      resolver: resolver,
-      arguments: ["auth", "status", "--json", "hosts"],
-      repoRoot: nil
-    )
-    let response = try GithubCLIOutput.decode(GithubAuthStatusResponse.self, from: output)
-    var hosts = Set<String>()
-    for (host, accounts) in response.hosts where !accounts.isEmpty {
-      hosts.insert(host.lowercased())
-    }
-    return hosts
+  nonisolated private static func deduplicatedBranches(_ branches: [String]) -> [String] {
+    var seen = Set<String>()
+    return branches.filter { !$0.isEmpty && seen.insert($0).inserted }
   }
-}
-
-nonisolated private func deduplicatedBranches(_ branches: [String]) -> [String] {
-  var seen = Set<String>()
-  return branches.filter { !$0.isEmpty && seen.insert($0).inserted }
 }
 
 // Small chunks keep the GraphQL `statusCheckRollup` payload under the gateway's 504 threshold on busy repos.
@@ -551,162 +555,164 @@ nonisolated private let batchPullRequestsChunkSize = 5
 nonisolated private let batchPullRequestsMaxConcurrentRequests = 3
 nonisolated private let batchPullRequestsGatewayRetryBackoff: Duration = .seconds(1)
 
-// Matches `HTTP 504`, `HTTP/1.1 504`, `HTTP/2 504`, etc. on any stderr line.
-nonisolated private func isGatewayTimeoutStderr(_ stderr: String) -> Bool {
-  stderr.contains(#/\bHTTP(?:/[0-9.]+)?\s+504\b/#)
-}
-
-nonisolated private func makeBranchChunks(
-  _ branches: [String],
-  chunkSize: Int
-) -> [[String]] {
-  guard !branches.isEmpty else {
-    return []
+extension GithubCLIClient {
+  // Matches `HTTP 504`, `HTTP/1.1 504`, `HTTP/2 504`, etc. on any stderr line.
+  nonisolated private static func isGatewayTimeoutStderr(_ stderr: String) -> Bool {
+    stderr.contains(#/\bHTTP(?:/[0-9.]+)?\s+504\b/#)
   }
 
-  var chunks: [[String]] = []
-  var index = 0
-  while index < branches.count {
-    let end = min(index + chunkSize, branches.count)
-    chunks.append(Array(branches[index..<end]))
-    index = end
-  }
-
-  return chunks
-}
-
-nonisolated private func loadPullRequestChunks(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver,
-  request: GithubPullRequestsRequest,
-  chunks: [[String]]
-) async throws -> [Int: [String: ForgePullRequest]] {
-  try await withThrowingTaskGroup(
-    of: (Int, [String: ForgePullRequest]).self
-  ) { group in
-    var nextChunkIndex = 0
-    let initialCount = min(batchPullRequestsMaxConcurrentRequests, chunks.count)
-    while nextChunkIndex < initialCount {
-      let chunkIndex = nextChunkIndex
-      let chunk = chunks[chunkIndex]
-      group.addTask {
-        try await fetchPullRequestsChunk(
-          shell: shell,
-          resolver: resolver,
-          request: request,
-          chunk: chunk,
-          chunkIndex: chunkIndex
-        )
-      }
-      nextChunkIndex += 1
+  nonisolated private static func makeBranchChunks(
+    _ branches: [String],
+    chunkSize: Int
+  ) -> [[String]] {
+    guard !branches.isEmpty else {
+      return []
     }
 
-    var resultsByChunkIndex: [Int: [String: ForgePullRequest]] = [:]
-    while let (chunkIndex, prsByBranch) = try await group.next() {
-      resultsByChunkIndex[chunkIndex] = prsByBranch
-      if nextChunkIndex < chunks.count {
-        let candidateIndex = nextChunkIndex
-        let candidateChunk = chunks[candidateIndex]
+    var chunks: [[String]] = []
+    var index = 0
+    while index < branches.count {
+      let end = min(index + chunkSize, branches.count)
+      chunks.append(Array(branches[index..<end]))
+      index = end
+    }
+
+    return chunks
+  }
+
+  nonisolated private static func loadPullRequestChunks(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver,
+    request: GithubPullRequestsRequest,
+    chunks: [[String]]
+  ) async throws -> [Int: [String: ForgePullRequest]] {
+    try await withThrowingTaskGroup(
+      of: (Int, [String: ForgePullRequest]).self
+    ) { group in
+      var nextChunkIndex = 0
+      let initialCount = min(batchPullRequestsMaxConcurrentRequests, chunks.count)
+      while nextChunkIndex < initialCount {
+        let chunkIndex = nextChunkIndex
+        let chunk = chunks[chunkIndex]
         group.addTask {
           try await fetchPullRequestsChunk(
             shell: shell,
             resolver: resolver,
             request: request,
-            chunk: candidateChunk,
-            chunkIndex: candidateIndex
+            chunk: chunk,
+            chunkIndex: chunkIndex
           )
         }
         nextChunkIndex += 1
       }
+
+      var resultsByChunkIndex: [Int: [String: ForgePullRequest]] = [:]
+      while let (chunkIndex, prsByBranch) = try await group.next() {
+        resultsByChunkIndex[chunkIndex] = prsByBranch
+        if nextChunkIndex < chunks.count {
+          let candidateIndex = nextChunkIndex
+          let candidateChunk = chunks[candidateIndex]
+          group.addTask {
+            try await fetchPullRequestsChunk(
+              shell: shell,
+              resolver: resolver,
+              request: request,
+              chunk: candidateChunk,
+              chunkIndex: candidateIndex
+            )
+          }
+          nextChunkIndex += 1
+        }
+      }
+
+      return resultsByChunkIndex
+    }
+  }
+
+  nonisolated private static func mergePullRequestChunkResults(
+    _ chunkResults: [Int: [String: ForgePullRequest]],
+    chunkCount: Int
+  ) -> [String: ForgePullRequest] {
+    var results: [String: ForgePullRequest] = [:]
+    for chunkIndex in 0..<chunkCount {
+      guard let prsByBranch = chunkResults[chunkIndex] else {
+        continue
+      }
+      results.merge(prsByBranch) { _, new in new }
+    }
+    return results
+  }
+
+  nonisolated private static func fetchPullRequestsChunk(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver,
+    request: GithubPullRequestsRequest,
+    chunk: [String],
+    chunkIndex: Int
+  ) async throws -> (Int, [String: ForgePullRequest]) {
+    @Dependency(\.continuousClock) var clock
+
+    func runChunkQuery(
+      optionalFields: Set<GithubOptionalPullRequestField>
+    ) async throws -> (output: String, aliasMap: [String: String]) {
+      let (query, aliasMap) = makeBatchPullRequestsQuery(
+        branches: chunk,
+        optionalFields: optionalFields
+      )
+      let arguments = [
+        "api",
+        "graphql",
+        "--hostname",
+        request.host,
+        "-f",
+        "query=\(query)",
+        "-f",
+        "owner=\(request.owner)",
+        "-f",
+        "repo=\(request.repo)",
+      ]
+      do {
+        let output = try await runGh(shell: shell, resolver: resolver, arguments: arguments, repoRoot: nil)
+        return (output, aliasMap)
+      } catch GithubCLIError.gatewayTimeout {
+        // One retry covers the intermittent cold-start 504 before the next periodic refresh.
+        try await clock.sleep(for: batchPullRequestsGatewayRetryBackoff)
+        let output = try await runGh(shell: shell, resolver: resolver, arguments: arguments, repoRoot: nil)
+        return (output, aliasMap)
+      }
     }
 
-    return resultsByChunkIndex
-  }
-}
-
-nonisolated private func mergePullRequestChunkResults(
-  _ chunkResults: [Int: [String: ForgePullRequest]],
-  chunkCount: Int
-) -> [String: ForgePullRequest] {
-  var results: [String: ForgePullRequest] = [:]
-  for chunkIndex in 0..<chunkCount {
-    guard let prsByBranch = chunkResults[chunkIndex] else {
-      continue
-    }
-    results.merge(prsByBranch) { _, new in new }
-  }
-  return results
-}
-
-nonisolated private func fetchPullRequestsChunk(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver,
-  request: GithubPullRequestsRequest,
-  chunk: [String],
-  chunkIndex: Int
-) async throws -> (Int, [String: ForgePullRequest]) {
-  @Dependency(\.continuousClock) var clock
-
-  func runChunkQuery(
-    optionalFields: Set<GithubOptionalPullRequestField>
-  ) async throws -> (output: String, aliasMap: [String: String]) {
-    let (query, aliasMap) = makeBatchPullRequestsQuery(
-      branches: chunk,
-      optionalFields: optionalFields
-    )
-    let arguments = [
-      "api",
-      "graphql",
-      "--hostname",
-      request.host,
-      "-f",
-      "query=\(query)",
-      "-f",
-      "owner=\(request.owner)",
-      "-f",
-      "repo=\(request.repo)",
-    ]
+    let allOptionalFields = Set(GithubOptionalPullRequestField.allCases)
+    let result: (output: String, aliasMap: [String: String])
     do {
-      let output = try await runGh(shell: shell, resolver: resolver, arguments: arguments, repoRoot: nil)
-      return (output, aliasMap)
-    } catch GithubCLIError.gatewayTimeout {
-      // One retry covers the intermittent cold-start 504 before the next periodic refresh.
-      try await clock.sleep(for: batchPullRequestsGatewayRetryBackoff)
-      let output = try await runGh(shell: shell, resolver: resolver, arguments: arguments, repoRoot: nil)
-      return (output, aliasMap)
+      result = try await runChunkQuery(optionalFields: allOptionalFields)
+    } catch {
+      // Older GHES rejects unknown selections; retry without just those so PR state still loads.
+      let rejected = GithubOptionalPullRequestField.rejected(by: error)
+      guard !rejected.isEmpty else { throw error }
+      GithubCLIOutput.logger.debug(
+        "\(request.host) rejected \(rejected.map(\.rawValue).sorted()); retrying without them."
+      )
+      result = try await runChunkQuery(optionalFields: allOptionalFields.subtracting(rejected))
     }
-  }
+    guard !result.output.isEmpty else {
+      return (chunkIndex, [:])
+    }
 
-  let allOptionalFields = Set(GithubOptionalPullRequestField.allCases)
-  let result: (output: String, aliasMap: [String: String])
-  do {
-    result = try await runChunkQuery(optionalFields: allOptionalFields)
-  } catch {
-    // Older GHES rejects unknown selections; retry without just those so PR state still loads.
-    let rejected = GithubOptionalPullRequestField.rejected(by: error)
-    guard !rejected.isEmpty else { throw error }
-    GithubCLIOutput.logger.debug(
-      "\(request.host) rejected \(rejected.map(\.rawValue).sorted()); retrying without them."
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let response = try GithubCLIOutput.decode(
+      GithubGraphQLPullRequestResponse.self,
+      from: result.output,
+      decoder: decoder
     )
-    result = try await runChunkQuery(optionalFields: allOptionalFields.subtracting(rejected))
+    let prsByBranch = response.pullRequestsByBranch(
+      aliasMap: result.aliasMap,
+      owner: request.owner,
+      repo: request.repo
+    )
+    return (chunkIndex, prsByBranch)
   }
-  guard !result.output.isEmpty else {
-    return (chunkIndex, [:])
-  }
-
-  let decoder = JSONDecoder()
-  decoder.dateDecodingStrategy = .iso8601
-  let response = try GithubCLIOutput.decode(
-    GithubGraphQLPullRequestResponse.self,
-    from: result.output,
-    decoder: decoder
-  )
-  let prsByBranch = response.pullRequestsByBranch(
-    aliasMap: result.aliasMap,
-    owner: request.owner,
-    repo: request.repo
-  )
-  return (chunkIndex, prsByBranch)
 }
 
 /// Batch-query selections older GitHub Enterprise Server may lack (`mergeQueueEntry` needs 3.8).
@@ -734,140 +740,142 @@ nonisolated enum GithubOptionalPullRequestField: String, CaseIterable, Hashable,
   }
 }
 
-nonisolated private func makeBatchPullRequestsQuery(
-  branches: [String],
-  optionalFields: Set<GithubOptionalPullRequestField>
-) -> (query: String, aliasMap: [String: String]) {
-  var optionalSelections: [String] = []
-  for field in GithubOptionalPullRequestField.allCases where optionalFields.contains(field) {
-    optionalSelections.append(field.selection)
-  }
-  let optionalSelection = optionalSelections.joined(separator: "\n")
-  var aliasMap: [String: String] = [:]
-  var selections: [String] = []
-  for (index, branch) in branches.enumerated() {
-    let alias = "branch\(index)"
-    aliasMap[alias] = branch
-    let escapedBranch = escapeGraphQLString(branch)
-    let orderBy = "orderBy: {field: UPDATED_AT, direction: DESC}"
-    let selection = """
-      \(alias): pullRequests(first: 5, states: [OPEN, MERGED], headRefName: \"\(escapedBranch)\", \(orderBy)) {
-        nodes {
-          number
-          title
-          state
-          additions
-          deletions
-          isDraft
-          reviewDecision
-          mergeable
-          mergeStateStatus
-          url
-          updatedAt
-          mergedAt
-          headRefName
-          baseRefName
-          commits {
-            totalCount
-          }
-          author {
-            login
-          }
-          \(optionalSelection)
-          headRepository {
-            name
-            owner { login }
-          }
-          statusCheckRollup {
-            contexts(first: 100) {
-              nodes {
-                ... on CheckRun {
-                  name
-                  status
-                  conclusion
-                  startedAt
-                  completedAt
-                  detailsUrl
-                }
-                ... on StatusContext {
-                  context
-                  state
-                  targetUrl
-                  createdAt
+extension GithubCLIClient {
+  nonisolated private static func makeBatchPullRequestsQuery(
+    branches: [String],
+    optionalFields: Set<GithubOptionalPullRequestField>
+  ) -> (query: String, aliasMap: [String: String]) {
+    var optionalSelections: [String] = []
+    for field in GithubOptionalPullRequestField.allCases where optionalFields.contains(field) {
+      optionalSelections.append(field.selection)
+    }
+    let optionalSelection = optionalSelections.joined(separator: "\n")
+    var aliasMap: [String: String] = [:]
+    var selections: [String] = []
+    for (index, branch) in branches.enumerated() {
+      let alias = "branch\(index)"
+      aliasMap[alias] = branch
+      let escapedBranch = escapeGraphQLString(branch)
+      let orderBy = "orderBy: {field: UPDATED_AT, direction: DESC}"
+      let selection = """
+        \(alias): pullRequests(first: 5, states: [OPEN, MERGED], headRefName: \"\(escapedBranch)\", \(orderBy)) {
+          nodes {
+            number
+            title
+            state
+            additions
+            deletions
+            isDraft
+            reviewDecision
+            mergeable
+            mergeStateStatus
+            url
+            updatedAt
+            mergedAt
+            headRefName
+            baseRefName
+            commits {
+              totalCount
+            }
+            author {
+              login
+            }
+            \(optionalSelection)
+            headRepository {
+              name
+              owner { login }
+            }
+            statusCheckRollup {
+              contexts(first: 100) {
+                nodes {
+                  ... on CheckRun {
+                    name
+                    status
+                    conclusion
+                    startedAt
+                    completedAt
+                    detailsUrl
+                  }
+                  ... on StatusContext {
+                    context
+                    state
+                    targetUrl
+                    createdAt
+                  }
                 }
               }
             }
           }
         }
+        """
+      selections.append(selection)
+    }
+    let selectionBlock = selections.joined(separator: "\n")
+    let query = """
+      query($owner: String!, $repo: String!) {
+        repository(owner: $owner, name: $repo) {
+      \(selectionBlock)
+        }
       }
       """
-    selections.append(selection)
+    return (query, aliasMap)
   }
-  let selectionBlock = selections.joined(separator: "\n")
-  let query = """
-    query($owner: String!, $repo: String!) {
-      repository(owner: $owner, name: $repo) {
-    \(selectionBlock)
-      }
+
+  nonisolated private static func escapeGraphQLString(_ value: String) -> String {
+    value
+      .replacing("\\", with: "\\\\")
+      .replacing("\"", with: "\\\"")
+      .replacing("\n", with: "\\n")
+      .replacing("\r", with: "\\r")
+      .replacing("\t", with: "\\t")
+  }
+
+  nonisolated private static func isOutdatedGitHubCLI(_ error: ShellClientError) -> Bool {
+    let combined = "\(error.stdout)\n\(error.stderr)".lowercased()
+    if combined.contains("unknown flag: --json") {
+      return true
     }
-    """
-  return (query, aliasMap)
-}
-
-nonisolated private func escapeGraphQLString(_ value: String) -> String {
-  value
-    .replacing("\\", with: "\\\\")
-    .replacing("\"", with: "\\\"")
-    .replacing("\n", with: "\\n")
-    .replacing("\r", with: "\\r")
-    .replacing("\t", with: "\\t")
-}
-
-nonisolated private func isOutdatedGitHubCLI(_ error: ShellClientError) -> Bool {
-  let combined = "\(error.stdout)\n\(error.stderr)".lowercased()
-  if combined.contains("unknown flag: --json") {
-    return true
+    if combined.contains("unknown shorthand flag") && combined.contains("json") {
+      return true
+    }
+    return false
   }
-  if combined.contains("unknown shorthand flag") && combined.contains("json") {
-    return true
-  }
-  return false
-}
 
-nonisolated private func runGh(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver,
-  arguments: [String],
-  repoRoot: URL?
-) async throws -> String {
-  let command = (["gh"] + arguments).joined(separator: " ")
-  do {
-    let executableURL = try await resolver.executableURL(shell: shell)
+  nonisolated private static func runGh(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver,
+    arguments: [String],
+    repoRoot: URL?
+  ) async throws -> String {
+    let command = (["gh"] + arguments).joined(separator: " ")
     do {
-      return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
-    } catch {
-      guard ForgeCLIExecutableResolver.shouldRetryExecution(after: error) else {
-        throw error
-      }
-      await resolver.invalidate()
       let executableURL = try await resolver.executableURL(shell: shell)
-      return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
-    }
-  } catch is ForgeCLIResolutionError {
-    throw GithubCLIError.unavailable
-  } catch let error as GithubCLIError {
-    throw error
-  } catch {
-    if let shellError = error as? ShellClientError {
-      if isOutdatedGitHubCLI(shellError) {
-        throw GithubCLIError.outdated
+      do {
+        return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
+      } catch {
+        guard ForgeCLIExecutableResolver.shouldRetryExecution(after: error) else {
+          throw error
+        }
+        await resolver.invalidate()
+        let executableURL = try await resolver.executableURL(shell: shell)
+        return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
       }
-      if isGatewayTimeoutStderr(shellError.stderr) {
-        throw GithubCLIError.gatewayTimeout
+    } catch is ForgeCLIResolutionError {
+      throw GithubCLIError.unavailable
+    } catch let error as GithubCLIError {
+      throw error
+    } catch {
+      if let shellError = error as? ShellClientError {
+        if isOutdatedGitHubCLI(shellError) {
+          throw GithubCLIError.outdated
+        }
+        if isGatewayTimeoutStderr(shellError.stderr) {
+          throw GithubCLIError.gatewayTimeout
+        }
+        let message = shellError.errorDescription ?? "Command failed: \(command)"
+        throw GithubCLIError.commandFailed(message)
       }
-      let message = shellError.errorDescription ?? "Command failed: \(command)"
-      throw GithubCLIError.commandFailed(message)
+      throw GithubCLIError.commandFailed(error.localizedDescription)
     }
-    throw GithubCLIError.commandFailed(error.localizedDescription)
   }
 }
