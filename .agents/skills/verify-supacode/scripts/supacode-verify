@@ -2,7 +2,9 @@
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$(cd "$SKILL/../../.." && pwd)"
+JOURNEYS="$SKILL/journeys"
 APP="$REPO/.build/DerivedData/Build/Products/Debug/supacode.app"
 APP_BIN="$APP/Contents/MacOS/supacode"
 CLI_BIN="$APP/Contents/Resources/bin/supacode"
@@ -21,8 +23,11 @@ usage() {
 usage: supacode-verify <command> [args]
 
   launch                          start an isolated Debug instance, print RUN_ID
+  relaunch <run>                  quit the instance as a user would and start it again on the same state
+  journey  <name>                 launch, run journeys/<name>.sh, tear down; exit 0 only if every check passed
   doctor   <run>                  read-only health check of a run
   cli      <run> -- <args>        run the bundled supacode CLI against this run's socket
+  sessions <run>                  list this run's zmx session names, sorted
   shot     <run> <name> [window]  screenshot to evidence/<name>.png (default: main window)
   ax       <run> <name> [window]  accessibility snapshot to evidence/<name>.ax.json
   windows  <run>                  list this run's windows as "<id><TAB><title>"
@@ -160,6 +165,50 @@ resolve_window() {
   echo "$wid"
 }
 
+start_app() {
+  env -i \
+    HOME="$ACCOUNT_HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" LANG="${LANG:-en_US.UTF-8}" \
+    TMPDIR="$STATE/tmp/" XDG_CONFIG_HOME="$XDG" ZMX_DIR="$ZMX" \
+    nohup "$APP_BIN" -ApplePersistenceIgnoreState YES >>"$EVIDENCE/app.log" 2>&1 &
+  echo "$!" >"$STATE/pid"
+  load "$RUN_ID"
+}
+
+await_socket() {
+  local i
+  for i in $(seq 1 120); do
+    is_ours || die "app exited during launch; see $EVIDENCE/app.log"
+    if [ -S "$SOCKET" ] && app_cli "$SOCKET" repo list >/dev/null 2>&1; then return 0; fi
+    sleep 0.5
+  done
+  die "socket never answered; see $EVIDENCE/app.log"
+}
+
+await_seed_listed() {
+  local i
+  for i in $(seq 1 60); do
+    is_ours || die "app exited during launch; see $EVIDENCE/app.log"
+    if app_cli "$SOCKET" worktree list 2>/dev/null | grep -q "seed-repo"; then return 0; fi
+    sleep 0.5
+  done
+  die "seed repo never appeared in worktree list"
+}
+
+record_main_window() {
+  local wid="" candidate deadline=$((SECONDS + 20))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    for candidate in $(pid_windows | cut -f1); do
+      is_main_window "$candidate" || continue
+      wid="$candidate"
+      break 2
+    done
+    sleep 0.5
+  done
+  [ -n "$wid" ] || die "main window never appeared"
+  echo "$wid" >"$STATE/window"
+}
+
 cmd_launch() {
   [ -x "$APP_BIN" ] || die "no Debug build at $APP. Run: make build-app"
   [ -x "$CLI_BIN" ] || die "bundled CLI missing at $CLI_BIN"
@@ -206,28 +255,16 @@ cmd_launch() {
   "promptForWorktreeCreation": false,
   "fetchOriginBeforeWorktreeCreation": false,
   "confirmQuitMode": "never",
-  "terminateSessionsOnQuit": true,
+  "terminateSessionsOnQuit": false,
   "defaultWorktreeBaseDirectoryPath": "$state/worktrees"
 }
 EOF
 
-  env -i \
-    HOME="$ACCOUNT_HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
-    PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" LANG="${LANG:-en_US.UTF-8}" \
-    TMPDIR="$state/tmp/" XDG_CONFIG_HOME="$state/xdg" ZMX_DIR="$state/zmx" \
-    nohup "$APP_BIN" -ApplePersistenceIgnoreState YES >"$evidence/app.log" 2>&1 &
-  echo "$!" >"$state/pid"
   load "$run"
+  start_app
+  await_socket
 
-  local i ready=0
-  for i in $(seq 1 120); do
-    is_ours || die "app exited during launch; see $EVIDENCE/app.log"
-    if [ -S "$SOCKET" ] && app_cli "$SOCKET" repo list >/dev/null 2>&1; then ready=1; break; fi
-    sleep 0.5
-  done
-  [ "$ready" = 1 ] || die "socket never answered; see $EVIDENCE/app.log"
-
-  local opened=0
+  local i opened=0
   for i in $(seq 1 120); do
     is_ours || die "app exited during launch; see $EVIDENCE/app.log"
     if app_cli "$SOCKET" repo open "$SEED_REPO" >"$EVIDENCE/launch-repo-open.txt" 2>&1; then opened=1; break; fi
@@ -236,29 +273,71 @@ EOF
   done
   [ "$opened" = 1 ] || die "repo open failed; see $EVIDENCE/launch-repo-open.txt"
 
-  local listed=0
-  for i in $(seq 1 60); do
-    is_ours || die "app exited during launch; see $EVIDENCE/app.log"
-    if app_cli "$SOCKET" worktree list 2>/dev/null | grep -q "seed-repo"; then listed=1; break; fi
-    sleep 0.5
-  done
-  [ "$listed" = 1 ] || die "seed repo never appeared in worktree list"
-
-  local wid="" candidate deadline=$((SECONDS + 20))
-  while [ "$SECONDS" -lt "$deadline" ]; do
-    for candidate in $(pid_windows | cut -f1); do
-      is_main_window "$candidate" || continue
-      wid="$candidate"
-      break 2
-    done
-    sleep 0.5
-  done
-  [ -n "$wid" ] || die "main window never appeared"
-  echo "$wid" >"$STATE/window"
+  await_seed_listed
+  record_main_window
 
   LAUNCHED=1
   echo "RUN_ID=$run"
   echo "EVIDENCE=$EVIDENCE"
+}
+
+cmd_relaunch() {
+  load "$1"; require_alive
+  [ -z "$(other_instances)" ] || die "another Supacode is running; a quit sent to $APP could reach it"
+  local old="$PID" i
+  osascript -e 'on run argv' -e 'tell application (item 1 of argv) to quit' -e 'end run' "$APP" >/dev/null
+  for i in $(seq 1 60); do is_ours || break; sleep 0.5; done
+  ! is_ours || die "pid $old did not quit within 30 seconds"
+  start_app
+  await_socket
+  await_seed_listed
+  record_main_window
+  echo "relaunched run $RUN_ID: pid $old -> $PID"
+}
+
+session_ids() {
+  ZMX_DIR="$ZMX" "$ZMX_BIN" list --short | { grep -oE 'supa-[0-9A-Fa-f-]{36}' || true; } | sort -u
+}
+
+cmd_sessions() {
+  load "$1"
+  [ -x "$ZMX_BIN" ] || die "bundled zmx missing at $ZMX_BIN"
+  session_ids
+}
+
+cmd_journey() {
+  local name="${1:-}"
+  [ -n "$name" ] && [ -f "$JOURNEYS/$name.sh" ] ||
+    die "unknown journey '$name'; available: $(find "$JOURNEYS" -name '*.sh' -exec basename {} .sh \; | sort | tr '\n' ' ')"
+  JOURNEY_NAME="$name"
+  JOURNEY_RUN=""
+  JOURNEY_PID=""
+  trap finish_journey EXIT
+  trap 'exit 130' INT TERM HUP
+  JOURNEY_RUN="$("$0" launch | sed -n 's/^RUN_ID=//p')"
+  [ -n "$JOURNEY_RUN" ] || die "launch printed no RUN_ID"
+  load "$JOURNEY_RUN"
+  S="$0" RUN="$JOURNEY_RUN" STATE="$STATE" EVIDENCE="$EVIDENCE" bash -euo pipefail -c 'source "$1"; source "$2"' journey \
+    "$SKILL/scripts/journey-lib.sh" "$JOURNEYS/$name.sh" &
+  JOURNEY_PID=$!
+  wait "$JOURNEY_PID"
+}
+
+finish_journey() {
+  local status=$?
+  trap - EXIT INT TERM HUP
+  if [ -n "$JOURNEY_PID" ]; then
+    kill "$JOURNEY_PID" 2>/dev/null || true
+    wait "$JOURNEY_PID" 2>/dev/null || true
+  fi
+  [ -n "$JOURNEY_RUN" ] || exit "$status"
+  "$0" teardown "$JOURNEY_RUN" || status=1
+  if [ "$status" = 0 ]; then
+    echo "PASS journey $JOURNEY_NAME; evidence at $EVIDENCE_ROOT/$JOURNEY_RUN"
+  else
+    echo "FAIL journey $JOURNEY_NAME; evidence at $EVIDENCE_ROOT/$JOURNEY_RUN" >&2
+  fi
+  exit "$status"
 }
 
 cmd_doctor() {
@@ -338,13 +417,12 @@ cmd_teardown() {
     if is_ours; then kill -KILL "$PID" 2>/dev/null || true; fi
   fi
   if [ -x "$ZMX_BIN" ] && [ -d "$ZMX" ]; then
-    local sessions ids s
-    sessions="$(ZMX_DIR="$ZMX" "$ZMX_BIN" list --short 2>/dev/null || true)"
-    ids="$(printf '%s\n' "$sessions" | grep -oE 'supa-[0-9A-Fa-f-]{36}' | sort -u || true)"
+    local ids s
+    ids="$(session_ids 2>/dev/null || true)"
     for s in $ids; do
       ZMX_DIR="$ZMX" "$ZMX_BIN" kill "$s" >/dev/null 2>&1 || true
     done
-    printf '%s\n' "$sessions" >"$EVIDENCE/zmx-sessions-killed.txt"
+    printf '%s\n' "$ids" >"$EVIDENCE/zmx-sessions-killed.txt"
     for s in $ids; do
       for i in $(seq 1 10); do pgrep -f "$ZMX_BIN attach $s" >/dev/null || break; sleep 0.5; done
       pkill -f "^$(printf '%s' "$ZMX_BIN" | sed 's/[.[\*^$]/\\&/g') attach $s( |$)" 2>/dev/null || true
@@ -383,6 +461,9 @@ main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
     launch) cmd_launch "$@" ;;
+    relaunch) cmd_relaunch "$@" ;;
+    sessions) cmd_sessions "$@" ;;
+    journey) cmd_journey "$@" ;;
     doctor) cmd_doctor "$@" ;;
     cli) cmd_cli "$@" ;;
     shot) cmd_shot "$@" ;;

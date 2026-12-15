@@ -4,6 +4,8 @@ This directory is the maintained source for verifying Supacode's user-facing beh
 
 ## Baseline preconditions
 
+These apply to the recipes you drive by hand. A journey launches and tears down its own run, so start one with no run open.
+
 - A Debug build of this checkout exists. `make build-app` produces it.
 - `$S launch` printed a `RUN_ID`, and `$S doctor <run>` passes every check.
 - The sidebar shows repository `seed-repo` with one worktree `main`. The seed repo lives at `/tmp/sv-<run>/seed-repo` and has one commit on `main`.
@@ -33,5 +35,6 @@ Each feature file starts with an H1 and a one-paragraph description. It then has
 - [Worktrees](./worktrees.md) covers creating, focusing, pinning, archiving, and deleting worktrees, and their sidebar appearance.
 - [Repositories](./repositories.md) covers adding a local repository and listing repositories.
 - [Settings](./settings.md) covers opening the Settings window at each section, repository settings, and persisting a change.
+- [Session restore](./session-restore.md) covers the layout, sessions, and grid coming back after a quit and relaunch. It runs as a journey.
 
 Every CLI-drivable step in these files was driven on a live run. Menu, shortcut, file-panel, and context-menu paths need physical input and have not been driven.
