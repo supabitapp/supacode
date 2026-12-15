@@ -27,10 +27,10 @@ nonisolated struct CLIInstaller {
     }
 
     // Use NSAppleScript to create the symlink with admin privileges.
-    let dir = shellEscape(
+    let dir = SSHCommand.shellQuote(
       URL(filePath: Self.installPath).deletingLastPathComponent().path(percentEncoded: false))
-    let dst = shellEscape(Self.installPath)
-    let src = shellEscape(bundledPath)
+    let dst = SSHCommand.shellQuote(Self.installPath)
+    let src = SSHCommand.shellQuote(bundledPath)
     try runPrivileged(
       "mkdir -p \(dir) && rm -f \(dst) && ln -s \(src) \(dst)",
       prompt: "Supacode needs administrator access to install the CLI to /usr/local/bin."
@@ -40,7 +40,7 @@ nonisolated struct CLIInstaller {
   func uninstall() throws {
     guard isInstalled() else { return }
     try runPrivileged(
-      "rm -f \(shellEscape(Self.installPath))",
+      "rm -f \(SSHCommand.shellQuote(Self.installPath))",
       prompt: "Supacode needs administrator access to uninstall the CLI from /usr/local/bin."
     )
   }
@@ -69,11 +69,6 @@ nonisolated struct CLIInstaller {
       throw CLIInstallerError.installFailed(message)
     }
   }
-}
-
-/// Wraps a value in single quotes, escaping embedded single quotes.
-private nonisolated func shellEscape(_ value: String) -> String {
-  "'" + value.replacing("'", with: "'\\''") + "'"
 }
 
 public nonisolated enum CLIInstallerError: Error, LocalizedError, Equatable {

@@ -36,7 +36,7 @@ struct GhosttySurfaceBridgeTests {
 
   @Test
   func openUrlRequestPreservesHTTPSURL() {
-    let request = ghosttyOpenURLRequest(
+    let request = GhosttyOpenURLRequest(
       urlString: "https://supacode.dev/changelog",
       kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN
     )
@@ -48,7 +48,7 @@ struct GhosttySurfaceBridgeTests {
 
   @Test
   func openUrlRequestTreatsTildePathAsFileURL() {
-    let request = ghosttyOpenURLRequest(
+    let request = GhosttyOpenURLRequest(
       urlString: "~/code/github.com/supabitapp/supacode",
       kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN
     )
@@ -65,7 +65,7 @@ struct GhosttySurfaceBridgeTests {
   func openUrlRequestExpandsNamedTildePathAsFileURL() {
     let username = NSUserName()
     let input = "~\(username)/code/github.com/supabitapp/supacode"
-    let request = ghosttyOpenURLRequest(
+    let request = GhosttyOpenURLRequest(
       urlString: input,
       kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN
     )
@@ -76,7 +76,7 @@ struct GhosttySurfaceBridgeTests {
 
   @Test
   func openUrlRequestTreatsPlainPathWithSpacesAsFileURL() {
-    let request = ghosttyOpenURLRequest(
+    let request = GhosttyOpenURLRequest(
       urlString: "/tmp/supa code/output.txt",
       kind: GHOSTTY_ACTION_OPEN_URL_KIND_TEXT
     )
@@ -88,7 +88,7 @@ struct GhosttySurfaceBridgeTests {
 
   @Test
   func openUrlRequestTreatsUnknownStringAsFilePath() {
-    let request = ghosttyOpenURLRequest(
+    let request = GhosttyOpenURLRequest(
       urlString: "relative/path",
       kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN
     )

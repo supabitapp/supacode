@@ -86,6 +86,13 @@ custom_rules:
     severity: error
     excluded: "(/supacode-cli/|/SupaLogger\\.swift$)"
     excluded_match_kinds: [comment, doccomment, string]
+  no_free_functions:
+    name: "No Free Functions"
+    regex: "(?:^#(?:if|elseif|else)\\b[^\\n]*\\n(?:(?:  [^\\n]*)?\\n)*?  |^)(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:private|fileprivate|internal|public|package|nonisolated)\\s+)*func\\s"
+    message: "Make it a static or instance method on the type it serves, or a static on a caseless enum."
+    severity: error
+    excluded: "/supacodeTests/"
+    excluded_match_kinds: [comment, doccomment, string]
   store_state_mutation_in_views:
     name: "Store State Mutation In Views"
     regex: "\\bstore\\.[A-Za-z0-9_]+\\s*(?:\\+=|-=|\\*=|/=|=(?!=))"

@@ -56,7 +56,7 @@ private let githubIntegrationAvailabilityCache = GithubIntegrationAvailabilityCa
 nonisolated extension GithubIntegrationClient: DependencyKey {
   static let liveValue = GithubIntegrationClient(
     isAvailable: {
-      await githubIntegrationIsAvailable()
+      await Self.githubIntegrationIsAvailable()
     },
     invalidate: {
       await githubIntegrationAvailabilityCache.clear()
@@ -75,25 +75,27 @@ nonisolated extension DependencyValues {
   }
 }
 
-// Gates the shared refresh machinery for every forge: true when any enabled
-// forge's CLI is present.
-@MainActor
-private func githubIntegrationIsAvailable() async -> Bool {
-  @Shared(.settingsFile) var settingsFile
-  @Dependency(GithubCLIClient.self) var githubCLI
-  @Dependency(GitLabCLIClient.self) var gitlabCLI
-  let enabled = Set(ForgeRegistry.enabledForgeIDs(in: settingsFile.global))
-  guard !enabled.isEmpty else {
-    await githubIntegrationAvailabilityCache.clear()
-    return false
-  }
-  return await githubIntegrationAvailabilityCache.value {
-    if enabled.contains(.github), await githubCLI.isAvailable() {
-      return true
+extension GithubIntegrationClient {
+  // Gates the shared refresh machinery for every forge: true when any enabled
+  // forge's CLI is present.
+  @MainActor
+  private static func githubIntegrationIsAvailable() async -> Bool {
+    @Shared(.settingsFile) var settingsFile
+    @Dependency(GithubCLIClient.self) var githubCLI
+    @Dependency(GitLabCLIClient.self) var gitlabCLI
+    let enabled = Set(ForgeRegistry.enabledForgeIDs(in: settingsFile.global))
+    guard !enabled.isEmpty else {
+      await githubIntegrationAvailabilityCache.clear()
+      return false
     }
-    if enabled.contains(.gitlab), await gitlabCLI.isAvailable() {
-      return true
+    return await githubIntegrationAvailabilityCache.value {
+      if enabled.contains(.github), await githubCLI.isAvailable() {
+        return true
+      }
+      if enabled.contains(.gitlab), await gitlabCLI.isAvailable() {
+        return true
+      }
+      return false
     }
-    return false
   }
 }

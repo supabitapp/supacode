@@ -45,21 +45,23 @@ private final class ForegroundSystemNotificationDelegate: NSObject, UNUserNotifi
 @MainActor
 private let foregroundSystemNotificationDelegate = ForegroundSystemNotificationDelegate()
 
-@MainActor
-private func configuredNotificationCenter() -> UNUserNotificationCenter {
-  let center = UNUserNotificationCenter.current()
-  if center.delegate !== foregroundSystemNotificationDelegate {
-    center.delegate = foregroundSystemNotificationDelegate
+extension SystemNotificationClient {
+  @MainActor
+  private static func configuredNotificationCenter() -> UNUserNotificationCenter {
+    let center = UNUserNotificationCenter.current()
+    if center.delegate !== foregroundSystemNotificationDelegate {
+      center.delegate = foregroundSystemNotificationDelegate
+    }
+    return center
   }
-  return center
-}
 
-/// Registers a handler invoked on the main actor whenever the user taps a
-/// delivered system notification that carries a supacode deeplink.
-@MainActor
-public func setSystemNotificationTapHandler(_ handler: @escaping @MainActor (URL) -> Void) {
-  _ = configuredNotificationCenter()
-  foregroundSystemNotificationDelegate.onDeeplinkTap = handler
+  /// Registers a handler invoked on the main actor whenever the user taps a
+  /// delivered system notification that carries a supacode deeplink.
+  @MainActor
+  public static func setTapHandler(_ handler: @escaping @MainActor (URL) -> Void) {
+    _ = configuredNotificationCenter()
+    foregroundSystemNotificationDelegate.onDeeplinkTap = handler
+  }
 }
 
 public nonisolated struct SystemNotificationClient: Sendable {
@@ -100,7 +102,7 @@ public nonisolated struct SystemNotificationClient: Sendable {
 nonisolated extension SystemNotificationClient: DependencyKey {
   public static let liveValue = SystemNotificationClient(
     authorizationStatus: {
-      let center = configuredNotificationCenter()
+      let center = Self.configuredNotificationCenter()
       let settings = await center.notificationSettings()
       switch settings.authorizationStatus {
       case .authorized, .provisional:
@@ -114,7 +116,7 @@ nonisolated extension SystemNotificationClient: DependencyKey {
       }
     },
     requestAuthorization: {
-      let center = configuredNotificationCenter()
+      let center = Self.configuredNotificationCenter()
       do {
         let granted = try await center.requestAuthorization(
           options: [.alert, .badge, .sound]
@@ -128,7 +130,7 @@ nonisolated extension SystemNotificationClient: DependencyKey {
       }
     },
     send: { title, body, deeplinkURL in
-      let center = configuredNotificationCenter()
+      let center = Self.configuredNotificationCenter()
       let content = UNMutableNotificationContent()
       content.title = title
       content.body = body

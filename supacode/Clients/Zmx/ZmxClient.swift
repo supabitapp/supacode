@@ -395,12 +395,12 @@ nonisolated enum ZmxAttach {
   /// POSIX single-quote escaping is correct. Don't change this without
   /// re-verifying upstream Ghostty's command-handling path.
   static func buildCommand(executablePath: String, sessionID: String, userCommand: String?) -> String {
-    let quotedExe = shellQuote(executablePath)
+    let quotedExe = SSHCommand.shellQuote(executablePath)
     let attach = "\(quotedExe) attach \(sessionID)"
     guard let command = userCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else {
       return attach
     }
-    return "\(attach) /bin/sh -c \(shellQuote(command))"
+    return "\(attach) /bin/sh -c \(SSHCommand.shellQuote(command))"
   }
 
   /// Argv that launches an interactive surface under zmx, passed to Ghostty as a
@@ -431,11 +431,6 @@ nonisolated enum ZmxAttach {
     return (buildCommand(executablePath: executablePath, sessionID: sessionID, userCommand: command), [])
   }
 
-  static func shellQuote(_ value: String) -> String {
-    let escaped = value.replacing("'", with: "'\\''")
-    return "'\(escaped)'"
-  }
-
   /// Everything the remote side needs to build a surface's connect and
   /// reconnect scripts. `userCommand` is the explicit command (nil for an
   /// interactive surface); `defaultCommand` is the cd-into-worktree login
@@ -452,7 +447,7 @@ nonisolated enum ZmxAttach {
     var sessionID: String { ZmxSessionID.make(surfaceID: surfaceID) }
 
     var export: String {
-      "export SUPACODE_SURFACE_ID=\(ZmxAttach.shellQuote(surfaceID.uuidString)); "
+      "export SUPACODE_SURFACE_ID=\(SSHCommand.shellQuote(surfaceID.uuidString)); "
     }
 
     /// Whitespace-only commands count as absent.
@@ -506,7 +501,7 @@ nonisolated enum ZmxAttach {
       remoteCommand: SSHCommand.posixShellWrapped(remoteReconnectScript(launch))
     )
     let loop = SSHReconnectLoop.script(connect: connectLine, reconnect: reconnectLine)
-    guard let localZmxExecutablePath else { return "/bin/sh -c " + shellQuote(loop) }
+    guard let localZmxExecutablePath else { return "/bin/sh -c " + SSHCommand.shellQuote(loop) }
     // The local and host-side sessions share the `supa-<surfaceID>` name.
     return buildCommand(
       executablePath: localZmxExecutablePath,
@@ -519,7 +514,7 @@ nonisolated enum ZmxAttach {
   /// the `posixShellWrapped` /bin/sh layer directly: on dash-as-/bin/sh hosts
   /// that would break bash/zsh-isms that worked before the wrapper existed.
   static func loginShellRun(_ command: String) -> String {
-    "exec \"$SHELL\" -l -c " + shellQuote(command)
+    "exec \"$SHELL\" -l -c " + SSHCommand.shellQuote(command)
   }
 
   /// The first-connect script: exports the surface id (so the agent hook's
@@ -544,7 +539,7 @@ nonisolated enum ZmxAttach {
     // the session command: printed outside it they would be swallowed by
     // zmx's screen takeover, inside it they land in the session's screen
     // state and so also survive reattach restores.
-    let sessionCommand = "\"$SHELL\" -l -c " + shellQuote(betaBanner + persistentBanner + command)
+    let sessionCommand = "\"$SHELL\" -l -c " + SSHCommand.shellQuote(betaBanner + persistentBanner + command)
     // Newline separators keep a command with a trailing `;` from breaking
     // the `fi`; the trailing fallback line serves only the no-zmx branch.
     // The failed-attach fallthrough execs its own fresh default shell, never

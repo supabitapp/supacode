@@ -616,7 +616,7 @@ struct GitClient {
         // `show-ref --verify --quiet` exits 1 for a missing ref; keep probing.
         continue
       } catch {
-        throw wrapShellError(
+        throw Self.wrapShellError(
           error,
           operation: .upstreamRefCheck,
           command: ([env.path(percentEncoded: false)] + invocation).joined(separator: " ")
@@ -863,7 +863,7 @@ struct GitClient {
               continuation.finish(throwing: gitError)
             } else {
               continuation.finish(
-                throwing: wrapShellError(error, operation: .worktreeCreate, command: command)
+                throwing: Self.wrapShellError(error, operation: .worktreeCreate, command: command)
               )
             }
           }
@@ -950,7 +950,7 @@ struct GitClient {
           } else {
             // Redact the url userinfo from git's stdout/stderr before the footer.
             let redactedError = Self.redacting(error, credentials: credentials)
-            continuation.finish(throwing: wrapShellError(redactedError, operation: .clone, command: command))
+            continuation.finish(throwing: Self.wrapShellError(redactedError, operation: .clone, command: command))
           }
         }
       }
@@ -1502,7 +1502,7 @@ struct GitClient {
     do {
       return try await shell.run(env, invocation, nil).stdout
     } catch {
-      throw wrapShellError(error, operation: operation, command: command)
+      throw Self.wrapShellError(error, operation: operation, command: command)
     }
   }
 
@@ -1519,7 +1519,7 @@ struct GitClient {
     do {
       return try await shell.runData(env, invocation, nil)
     } catch {
-      throw wrapShellError(error, operation: operation, command: command)
+      throw Self.wrapShellError(error, operation: operation, command: command)
     }
   }
 
@@ -1551,14 +1551,14 @@ struct GitClient {
     do {
       return try await shell.run(executableURL, arguments, currentDirectoryURL).stdout
     } catch {
-      guard shouldFallbackToLoginShell(error) else {
-        throw wrapShellError(error, operation: operation, command: command)
+      guard Self.shouldFallbackToLoginShell(error) else {
+        throw Self.wrapShellError(error, operation: operation, command: command)
       }
       gitLogger.info("Falling back to login shell for \(operation.rawValue)")
       do {
         return try await shell.runLogin(executableURL, arguments, currentDirectoryURL).stdout
       } catch {
-        throw wrapShellError(error, operation: operation, command: command)
+        throw Self.wrapShellError(error, operation: operation, command: command)
       }
     }
   }
@@ -1727,49 +1727,51 @@ struct GitClient {
 
 private nonisolated let gitLogger = SupaLogger("Git")
 
-nonisolated private func shouldFallbackToLoginShell(_ error: Error) -> Bool {
-  guard let shellError = error as? ShellClientError else {
-    return false
+extension GitClient {
+  nonisolated private static func shouldFallbackToLoginShell(_ error: Error) -> Bool {
+    guard let shellError = error as? ShellClientError else {
+      return false
+    }
+    if shellError.exitCode == 127 {
+      return true
+    }
+    let output = "\(shellError.stderr)\n\(shellError.stdout)".lowercased()
+    return output.contains("command not found")
   }
-  if shellError.exitCode == 127 {
-    return true
-  }
-  let output = "\(shellError.stderr)\n\(shellError.stdout)".lowercased()
-  return output.contains("command not found")
-}
 
-nonisolated private func wrapShellError(
-  _ error: Error,
-  operation: GitOperation,
-  command: String
-) -> GitClientError {
-  let gitError: GitClientError
-  var exitCode: Int32 = -1
-  if let shellError = error as? ShellClientError {
-    exitCode = shellError.exitCode
-    var messageParts: [String] = []
-    if !shellError.stdout.isEmpty {
-      messageParts.append("stdout:\n\(shellError.stdout)")
+  nonisolated private static func wrapShellError(
+    _ error: Error,
+    operation: GitOperation,
+    command: String
+  ) -> GitClientError {
+    let gitError: GitClientError
+    var exitCode: Int32 = -1
+    if let shellError = error as? ShellClientError {
+      exitCode = shellError.exitCode
+      var messageParts: [String] = []
+      if !shellError.stdout.isEmpty {
+        messageParts.append("stdout:\n\(shellError.stdout)")
+      }
+      if !shellError.stderr.isEmpty {
+        messageParts.append("stderr:\n\(shellError.stderr)")
+      }
+      let message = messageParts.joined(separator: "\n")
+      gitError = .commandFailed(command: command, message: message)
+    } else {
+      gitError = .commandFailed(command: command, message: error.localizedDescription)
     }
-    if !shellError.stderr.isEmpty {
-      messageParts.append("stderr:\n\(shellError.stderr)")
-    }
-    let message = messageParts.joined(separator: "\n")
-    gitError = .commandFailed(command: command, message: message)
-  } else {
-    gitError = .commandFailed(command: command, message: error.localizedDescription)
+    gitLogger.warning("git command failed operation=\(operation.rawValue) exit_code=\(exitCode)")
+    #if !DEBUG
+      SentrySDK.logger.error(
+        "git command failed",
+        attributes: [
+          "operation": operation.rawValue,
+          "exit_code": Int(exitCode),
+        ]
+      )
+    #endif
+    return gitError
   }
-  gitLogger.warning("git command failed operation=\(operation.rawValue) exit_code=\(exitCode)")
-  #if !DEBUG
-    SentrySDK.logger.error(
-      "git command failed",
-      attributes: [
-        "operation": operation.rawValue,
-        "exit_code": Int(exitCode),
-      ]
-    )
-  #endif
-  return gitError
 }
 
 struct GitWtWorktreeEntry: Decodable, Equatable {

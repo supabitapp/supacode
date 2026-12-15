@@ -46,49 +46,49 @@ extension SettingsCommand {
   struct General: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open General settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.general, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.general, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Notifications: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Notifications settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.notifications, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.notifications, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Worktrees: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Worktrees settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.worktrees, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.worktrees, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Developer: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Developer settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.developer, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.developer, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Shortcuts: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Shortcuts settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.shortcuts, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.shortcuts, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Scripts: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Global Scripts settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.scripts, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.scripts, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Updates: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Updates settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.updates, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.updates, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Forges: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Open Git Forges settings.")
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.forges, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.forges, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Github: ParsableCommand {
@@ -97,7 +97,7 @@ extension SettingsCommand {
       shouldDisplay: false
     )
     @OptionGroup var timeoutOption: TimeoutOption
-    func run() throws { try dispatchSettings(.github, timeoutSeconds: timeoutOption.timeout) }
+    func run() throws { try SettingsCommand.dispatchSettings(.github, timeoutSeconds: timeoutOption.timeout) }
   }
 
   struct Repo: ParsableCommand {
@@ -140,9 +140,11 @@ struct RepoIDOptions: ParsableArguments {
   var repo: String?
 }
 
-private nonisolated func dispatchSettings(_ section: SettingsCommand.Section, timeoutSeconds: Int) throws {
-  try Dispatcher.dispatch(
-    deeplinkURL: DeeplinkURLBuilder.settings(section: section.rawValue),
-    timeoutSeconds: timeoutSeconds
-  )
+extension SettingsCommand {
+  private nonisolated static func dispatchSettings(_ section: SettingsCommand.Section, timeoutSeconds: Int) throws {
+    try Dispatcher.dispatch(
+      deeplinkURL: DeeplinkURLBuilder.settings(section: section.rawValue),
+      timeoutSeconds: timeoutSeconds
+    )
+  }
 }

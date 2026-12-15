@@ -45,14 +45,14 @@ nonisolated extension GitLabCLIClient: DependencyKey {
       fallbackExecutableURLs: fallbackExecutableURLs
     )
     return GitLabCLIClient(
-      fetchMergeRequests: fetchMergeRequestsFetcher(shell: shell, resolver: resolver),
-      fetchMergeRequestDetail: fetchMergeRequestDetailFetcher(shell: shell, resolver: resolver),
-      latestPipeline: latestPipelineFetcher(shell: shell, resolver: resolver),
-      retryPipeline: retryPipelineFetcher(shell: shell, resolver: resolver),
-      mergeMergeRequest: mergeMergeRequestFetcher(shell: shell, resolver: resolver),
-      closeMergeRequest: closeMergeRequestFetcher(shell: shell, resolver: resolver),
-      markMergeRequestReady: markMergeRequestReadyFetcher(shell: shell, resolver: resolver),
-      isAvailable: isAvailableFetcher(shell: shell, resolver: resolver),
+      fetchMergeRequests: Self.fetchMergeRequestsFetcher(shell: shell, resolver: resolver),
+      fetchMergeRequestDetail: Self.fetchMergeRequestDetailFetcher(shell: shell, resolver: resolver),
+      latestPipeline: Self.latestPipelineFetcher(shell: shell, resolver: resolver),
+      retryPipeline: Self.retryPipelineFetcher(shell: shell, resolver: resolver),
+      mergeMergeRequest: Self.mergeMergeRequestFetcher(shell: shell, resolver: resolver),
+      closeMergeRequest: Self.closeMergeRequestFetcher(shell: shell, resolver: resolver),
+      markMergeRequestReady: Self.markMergeRequestReadyFetcher(shell: shell, resolver: resolver),
+      isAvailable: Self.isAvailableFetcher(shell: shell, resolver: resolver),
       authenticatedHosts: {
         guard
           let configURL = GitLabConfigHosts.configFileURL(),
@@ -168,75 +168,77 @@ nonisolated enum GitLabAPI {
   }
 }
 
-nonisolated private func fetchMergeRequestsFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (String, String, [String]) async throws -> [String: ForgePullRequest] {
-  { host, projectPath, branches in
-    let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
-    let listOutput = try await runGlab(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "api", "--hostname", host,
-        "projects/\(encodedPath)/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=100",
-      ],
-      repoRoot: nil
-    )
-    let decoder = GitLabAPI.makeDecoder()
-    var mergeRequests = try GitLabCLIOutput.decode([GitLabMergeRequest].self, from: listOutput, decoder: decoder)
-    // A full page may have pushed an older worktree's merge request out; look
-    // those branches up individually so a proposal never silently reads as
-    // absent (which would clear the row and break the merged transition).
-    if mergeRequests.count == 100 {
-      let coveredBranches = Set(mergeRequests.compactMap(\.sourceBranch))
-      for branch in branches where !coveredBranches.contains(branch) {
-        guard let encodedBranch = GitLabAPI.encodedQueryValue(branch) else { continue }
+extension GitLabCLIClient {
+  nonisolated private static func fetchMergeRequestsFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (String, String, [String]) async throws -> [String: ForgePullRequest] {
+    { host, projectPath, branches in
+      let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
+      let listOutput = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "api", "--hostname", host,
+          "projects/\(encodedPath)/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=100",
+        ],
+        repoRoot: nil
+      )
+      let decoder = GitLabAPI.makeDecoder()
+      var mergeRequests = try GitLabCLIOutput.decode([GitLabMergeRequest].self, from: listOutput, decoder: decoder)
+      // A full page may have pushed an older worktree's merge request out; look
+      // those branches up individually so a proposal never silently reads as
+      // absent (which would clear the row and break the merged transition).
+      if mergeRequests.count == 100 {
+        let coveredBranches = Set(mergeRequests.compactMap(\.sourceBranch))
+        for branch in branches where !coveredBranches.contains(branch) {
+          guard let encodedBranch = GitLabAPI.encodedQueryValue(branch) else { continue }
+          do {
+            let branchOutput = try await runGlab(
+              shell: shell,
+              resolver: resolver,
+              arguments: [
+                "api", "--hostname", host,
+                "projects/\(encodedPath)/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=5"
+                  + "&source_branch=\(encodedBranch)",
+              ],
+              repoRoot: nil
+            )
+            let extra = try GitLabCLIOutput.decode([GitLabMergeRequest].self, from: branchOutput, decoder: decoder)
+            mergeRequests.append(contentsOf: extra)
+          } catch {
+            // One branch's lookup failing must not discard the whole sweep.
+            gitlabLogger.warning("Merge request lookup failed for branch \(branch): \(error)")
+          }
+        }
+      }
+      var results = GitLabMergeRequest.pullRequestsByBranch(mergeRequests, branches: branches)
+      // One GraphQL call adds each MR's pipeline and review verdict; a failure only drops badges.
+      let numbers = Set(results.values.map(\.number)).sorted()
+      if !numbers.isEmpty {
         do {
-          let branchOutput = try await runGlab(
+          let enrichments = try await GitLabSweepEnrichments.fetch(
             shell: shell,
             resolver: resolver,
-            arguments: [
-              "api", "--hostname", host,
-              "projects/\(encodedPath)/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=5"
-                + "&source_branch=\(encodedBranch)",
-            ],
-            repoRoot: nil
+            host: host,
+            projectPath: projectPath,
+            numbers: numbers
           )
-          let extra = try GitLabCLIOutput.decode([GitLabMergeRequest].self, from: branchOutput, decoder: decoder)
-          mergeRequests.append(contentsOf: extra)
-        } catch {
-          // One branch's lookup failing must not discard the whole sweep.
-          gitlabLogger.warning("Merge request lookup failed for branch \(branch): \(error)")
-        }
-      }
-    }
-    var results = GitLabMergeRequest.pullRequestsByBranch(mergeRequests, branches: branches)
-    // One GraphQL call adds each MR's pipeline and review verdict; a failure only drops badges.
-    let numbers = Set(results.values.map(\.number)).sorted()
-    if !numbers.isEmpty {
-      do {
-        let enrichments = try await GitLabSweepEnrichments.fetch(
-          shell: shell,
-          resolver: resolver,
-          host: host,
-          projectPath: projectPath,
-          numbers: numbers
-        )
-        for (branch, pullRequest) in results {
-          guard let enrichment = enrichments[pullRequest.number] else { continue }
-          var enriched = pullRequest
-          if let rollup = enrichment.rollup {
-            enriched = enriched.applying(ForgePullRequestDetail(statusCheckRollup: rollup))
+          for (branch, pullRequest) in results {
+            guard let enrichment = enrichments[pullRequest.number] else { continue }
+            var enriched = pullRequest
+            if let rollup = enrichment.rollup {
+              enriched = enriched.applying(ForgePullRequestDetail(statusCheckRollup: rollup))
+            }
+            enriched.fallbackReviewDecision = enrichment.reviewDecision
+            results[branch] = enriched
           }
-          enriched.fallbackReviewDecision = enrichment.reviewDecision
-          results[branch] = enriched
+        } catch {
+          gitlabLogger.warning("Sweep enrichment fetch failed for \(projectPath): \(error)")
         }
-      } catch {
-        gitlabLogger.warning("Sweep enrichment fetch failed for \(projectPath): \(error)")
       }
+      return results
     }
-    return results
   }
 }
 
@@ -363,7 +365,7 @@ nonisolated extension GitLabSweepEnrichments {
   ) async throws -> [Int: Enrichment] {
     func run(includeReview: Bool) async throws -> GitLabSweepEnrichments {
       let graphQL = Self.query(projectPath: projectPath, numbers: numbers, includeReview: includeReview)
-      let output = try await runGlab(
+      let output = try await GitLabCLIClient.runGlab(
         shell: shell,
         resolver: resolver,
         arguments: ["api", "graphql", "--hostname", host, "-f", "query=\(graphQL)"],
@@ -390,149 +392,56 @@ nonisolated extension GitLabSweepEnrichments {
   }
 }
 
-nonisolated private func mergeMergeRequestFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, String, String, Int, PullRequestMergeStrategy) async throws -> Void {
-  { repoRoot, host, projectPath, number, strategy in
-    var arguments = [
-      "mr", "merge", "\(number)",
-      "-R", GitLabAPI.repoURL(host: host, path: projectPath),
-      "-y",
-      // Explicit: glab defaults auto-merge ON while a pipeline runs, which
-      // would silently queue a merge the UI reports as done.
-      "--auto-merge=false",
-    ]
-    switch strategy {
-    case .squash:
-      arguments.append("--squash")
-    case .merge:
-      break
-    case .rebase:
-      // GitLab's merge method is a project setting; a per-merge rebase choice
-      // does not exist.
-      throw ForgeClientError.unsupported(operation: "rebase merges")
-    }
-    // Namespaces enforcing SHA checks reject sha-less merges outright, so pass
-    // the current head; a failed read falls back to the sha-less call.
-    do {
-      if let sha = try await fetchMergeRequestHeadSHA(
-        shell: shell,
-        resolver: resolver,
-        host: host,
-        projectPath: projectPath,
-        number: number
-      ) {
-        arguments.append(contentsOf: ["--sha", sha])
+extension GitLabCLIClient {
+  nonisolated private static func mergeMergeRequestFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, String, String, Int, PullRequestMergeStrategy) async throws -> Void {
+    { repoRoot, host, projectPath, number, strategy in
+      var arguments = [
+        "mr", "merge", "\(number)",
+        "-R", GitLabAPI.repoURL(host: host, path: projectPath),
+        "-y",
+        // Explicit: glab defaults auto-merge ON while a pipeline runs, which
+        // would silently queue a merge the UI reports as done.
+        "--auto-merge=false",
+      ]
+      switch strategy {
+      case .squash:
+        arguments.append("--squash")
+      case .merge:
+        break
+      case .rebase:
+        // GitLab's merge method is a project setting; a per-merge rebase choice
+        // does not exist.
+        throw ForgeClientError.unsupported(operation: "rebase merges")
       }
-    } catch {
-      gitlabLogger.warning("Head SHA read failed before merging \(projectPath)!\(number): \(error)")
-    }
-    _ = try await runGlab(shell: shell, resolver: resolver, arguments: arguments, repoRoot: repoRoot)
-  }
-}
-
-nonisolated private func fetchMergeRequestHeadSHA(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver,
-  host: String,
-  projectPath: String,
-  number: Int
-) async throws -> String? {
-  let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
-  let output = try await runGlab(
-    shell: shell,
-    resolver: resolver,
-    arguments: ["api", "--hostname", host, "projects/\(encodedPath)/merge_requests/\(number)"],
-    repoRoot: nil
-  )
-  let detail = try GitLabCLIOutput.decode(
-    GitLabMergeRequestDetail.self,
-    from: output,
-    decoder: GitLabAPI.makeDecoder()
-  )
-  return detail.sha
-}
-
-nonisolated private func closeMergeRequestFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, String, String, Int) async throws -> Void {
-  { repoRoot, host, projectPath, number in
-    _ = try await runGlab(
-      shell: shell,
-      resolver: resolver,
-      arguments: ["mr", "close", "\(number)", "-R", GitLabAPI.repoURL(host: host, path: projectPath)],
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func markMergeRequestReadyFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (URL, String, String, Int) async throws -> Void {
-  { repoRoot, host, projectPath, number in
-    _ = try await runGlab(
-      shell: shell,
-      resolver: resolver,
-      arguments: ["mr", "update", "\(number)", "--ready", "-R", GitLabAPI.repoURL(host: host, path: projectPath)],
-      repoRoot: repoRoot
-    )
-  }
-}
-
-nonisolated private func isAvailableFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable () async -> Bool {
-  {
-    do {
-      _ = try await runGlab(shell: shell, resolver: resolver, arguments: ["--version"], repoRoot: nil)
-      return true
-    } catch {
-      return false
-    }
-  }
-}
-
-nonisolated private func runGlab(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver,
-  arguments: [String],
-  repoRoot: URL?
-) async throws -> String {
-  let command = (["glab"] + arguments).joined(separator: " ")
-  do {
-    let executableURL = try await resolver.executableURL(shell: shell)
-    do {
-      return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
-    } catch {
-      guard ForgeCLIExecutableResolver.shouldRetryExecution(after: error) else {
-        throw error
+      // Namespaces enforcing SHA checks reject sha-less merges outright, so pass
+      // the current head; a failed read falls back to the sha-less call.
+      do {
+        if let sha = try await fetchMergeRequestHeadSHA(
+          shell: shell,
+          resolver: resolver,
+          host: host,
+          projectPath: projectPath,
+          number: number
+        ) {
+          arguments.append(contentsOf: ["--sha", sha])
+        }
+      } catch {
+        gitlabLogger.warning("Head SHA read failed before merging \(projectPath)!\(number): \(error)")
       }
-      await resolver.invalidate()
-      let executableURL = try await resolver.executableURL(shell: shell)
-      return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
+      _ = try await runGlab(shell: shell, resolver: resolver, arguments: arguments, repoRoot: repoRoot)
     }
-  } catch is ForgeCLIResolutionError {
-    throw GitLabCLIError.unavailable
-  } catch let error as GitLabCLIError {
-    throw error
-  } catch {
-    if let shellError = error as? ShellClientError {
-      let message = shellError.errorDescription ?? "Command failed: \(command)"
-      throw GitLabCLIError.commandFailed(message)
-    }
-    throw GitLabCLIError.commandFailed(error.localizedDescription)
   }
-}
 
-nonisolated private func fetchMergeRequestDetailFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (String, String, Int) async throws -> ForgePullRequestDetail? {
-  { host, projectPath, number in
+  nonisolated private static func fetchMergeRequestHeadSHA(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver,
+    host: String,
+    projectPath: String,
+    number: Int
+  ) async throws -> String? {
     let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
     let output = try await runGlab(
       shell: shell,
@@ -540,54 +449,149 @@ nonisolated private func fetchMergeRequestDetailFetcher(
       arguments: ["api", "--hostname", host, "projects/\(encodedPath)/merge_requests/\(number)"],
       repoRoot: nil
     )
-    let decoder = GitLabAPI.makeDecoder()
-    let detail = try GitLabCLIOutput.decode(GitLabMergeRequestDetail.self, from: output, decoder: decoder)
-    return detail.pullRequestDetail
-  }
-}
-
-nonisolated private func latestPipelineFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (String, String, String) async throws -> ForgeWorkflowRun? {
-  { host, projectPath, branch in
-    let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
-    guard let encodedBranch = GitLabAPI.encodedQueryValue(branch) else {
-      return nil
-    }
-    let output = try await runGlab(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "api", "--hostname", host,
-        "projects/\(encodedPath)/pipelines?ref=\(encodedBranch)&per_page=1&order_by=updated_at&sort=desc",
-      ],
-      repoRoot: nil
+    let detail = try GitLabCLIOutput.decode(
+      GitLabMergeRequestDetail.self,
+      from: output,
+      decoder: GitLabAPI.makeDecoder()
     )
-    let decoder = GitLabAPI.makeDecoder()
-    let pipelines = try GitLabCLIOutput.decode([GitLabPipeline].self, from: output, decoder: decoder)
-    guard let pipeline = pipelines.first else {
-      return nil
-    }
-    return pipeline.workflowRun
+    return detail.sha
   }
-}
 
-nonisolated private func retryPipelineFetcher(
-  shell: ShellClient,
-  resolver: ForgeCLIExecutableResolver
-) -> @Sendable (String, String, Int) async throws -> Void {
-  { host, projectPath, pipelineID in
-    let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
-    _ = try await runGlab(
-      shell: shell,
-      resolver: resolver,
-      arguments: [
-        "api", "--hostname", host, "--method", "POST",
-        "projects/\(encodedPath)/pipelines/\(pipelineID)/retry",
-      ],
-      repoRoot: nil
-    )
+  nonisolated private static func closeMergeRequestFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, String, String, Int) async throws -> Void {
+    { repoRoot, host, projectPath, number in
+      _ = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: ["mr", "close", "\(number)", "-R", GitLabAPI.repoURL(host: host, path: projectPath)],
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func markMergeRequestReadyFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (URL, String, String, Int) async throws -> Void {
+    { repoRoot, host, projectPath, number in
+      _ = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: ["mr", "update", "\(number)", "--ready", "-R", GitLabAPI.repoURL(host: host, path: projectPath)],
+        repoRoot: repoRoot
+      )
+    }
+  }
+
+  nonisolated private static func isAvailableFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable () async -> Bool {
+    {
+      do {
+        _ = try await runGlab(shell: shell, resolver: resolver, arguments: ["--version"], repoRoot: nil)
+        return true
+      } catch {
+        return false
+      }
+    }
+  }
+
+  nonisolated fileprivate static func runGlab(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver,
+    arguments: [String],
+    repoRoot: URL?
+  ) async throws -> String {
+    let command = (["glab"] + arguments).joined(separator: " ")
+    do {
+      let executableURL = try await resolver.executableURL(shell: shell)
+      do {
+        return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
+      } catch {
+        guard ForgeCLIExecutableResolver.shouldRetryExecution(after: error) else {
+          throw error
+        }
+        await resolver.invalidate()
+        let executableURL = try await resolver.executableURL(shell: shell)
+        return try await shell.runLogin(executableURL, arguments, repoRoot, log: false).stdout
+      }
+    } catch is ForgeCLIResolutionError {
+      throw GitLabCLIError.unavailable
+    } catch let error as GitLabCLIError {
+      throw error
+    } catch {
+      if let shellError = error as? ShellClientError {
+        let message = shellError.errorDescription ?? "Command failed: \(command)"
+        throw GitLabCLIError.commandFailed(message)
+      }
+      throw GitLabCLIError.commandFailed(error.localizedDescription)
+    }
+  }
+
+  nonisolated private static func fetchMergeRequestDetailFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (String, String, Int) async throws -> ForgePullRequestDetail? {
+    { host, projectPath, number in
+      let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
+      let output = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: ["api", "--hostname", host, "projects/\(encodedPath)/merge_requests/\(number)"],
+        repoRoot: nil
+      )
+      let decoder = GitLabAPI.makeDecoder()
+      let detail = try GitLabCLIOutput.decode(GitLabMergeRequestDetail.self, from: output, decoder: decoder)
+      return detail.pullRequestDetail
+    }
+  }
+
+  nonisolated private static func latestPipelineFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (String, String, String) async throws -> ForgeWorkflowRun? {
+    { host, projectPath, branch in
+      let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
+      guard let encodedBranch = GitLabAPI.encodedQueryValue(branch) else {
+        return nil
+      }
+      let output = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "api", "--hostname", host,
+          "projects/\(encodedPath)/pipelines?ref=\(encodedBranch)&per_page=1&order_by=updated_at&sort=desc",
+        ],
+        repoRoot: nil
+      )
+      let decoder = GitLabAPI.makeDecoder()
+      let pipelines = try GitLabCLIOutput.decode([GitLabPipeline].self, from: output, decoder: decoder)
+      guard let pipeline = pipelines.first else {
+        return nil
+      }
+      return pipeline.workflowRun
+    }
+  }
+
+  nonisolated private static func retryPipelineFetcher(
+    shell: ShellClient,
+    resolver: ForgeCLIExecutableResolver
+  ) -> @Sendable (String, String, Int) async throws -> Void {
+    { host, projectPath, pipelineID in
+      let encodedPath = GitLabAPI.encodedProjectPath(projectPath)
+      _ = try await runGlab(
+        shell: shell,
+        resolver: resolver,
+        arguments: [
+          "api", "--hostname", host, "--method", "POST",
+          "projects/\(encodedPath)/pipelines/\(pipelineID)/retry",
+        ],
+        repoRoot: nil
+      )
+    }
   }
 }
 

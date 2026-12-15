@@ -591,7 +591,7 @@ struct ZmxAttachRemoteTests {
     #expect(
       script.contains(
         "zmx attach \(hostSessionID) \"$SHELL\" -l -c "
-          + ZmxAttach.shellQuote(ZmxAttach.betaBanner + ZmxAttach.persistentBanner + Self.defaultShell) + "\n"
+          + SSHCommand.shellQuote(ZmxAttach.betaBanner + ZmxAttach.persistentBanner + Self.defaultShell) + "\n"
       )
     )
     #expect(script.contains("[ \"$supa_rc\" -eq 0 ] && exit 0"))
@@ -614,7 +614,7 @@ struct ZmxAttachRemoteTests {
     #expect(
       script.contains(
         "zmx attach \(hostSessionID) \"$SHELL\" -l -c "
-          + ZmxAttach.shellQuote(ZmxAttach.betaBanner + ZmxAttach.persistentBanner + "echo 'hi'; claude --resume")
+          + SSHCommand.shellQuote(ZmxAttach.betaBanner + ZmxAttach.persistentBanner + "echo 'hi'; claude --resume")
           + "\n"
       )
     )
@@ -843,7 +843,7 @@ struct ZmxAttachRemoteTests {
     // No local zmx: still a reconnect loop, just without quit persistence, but
     // wrapped in `/bin/sh -c` so Ghostty's `exec -l <command>` leads with an
     // executable and not the loop's opening `trap` builtin (#737).
-    #expect(command == "/bin/sh -c " + ZmxAttach.shellQuote(loop))
+    #expect(command == "/bin/sh -c " + SSHCommand.shellQuote(loop))
     #expect(command.hasPrefix("/bin/sh -c "))
     #expect(!command.contains("zmx attach"))
   }
@@ -872,7 +872,7 @@ struct ZmxAttachRemoteTests {
 
     let wrapped = Process()
     wrapped.executableURL = URL(fileURLWithPath: "/bin/bash")
-    wrapped.arguments = ["--noprofile", "--norc", "-c", "exec -l /bin/sh -c \(ZmxAttach.shellQuote(benignLoop))"]
+    wrapped.arguments = ["--noprofile", "--norc", "-c", "exec -l /bin/sh -c \(SSHCommand.shellQuote(benignLoop))"]
     wrapped.standardOutput = FileHandle.nullDevice
     wrapped.standardError = FileHandle.nullDevice
     try await wrapped.runToExit()
