@@ -15,8 +15,8 @@ func shellScript(_ path: Path) -> String {
 }
 
 let ghosttyFingerprintInputScript = """
-"./\(ghosttyBuildScriptPath.pathString)" --print-fingerprint
-"""
+  "./\(ghosttyBuildScriptPath.pathString)" --print-fingerprint
+  """
 
 let appResources: ResourceFileElements = [
   "supacode/AppIcon.icon",
@@ -94,9 +94,8 @@ let gitTestSources: [Path] = [
   "supacodeTests/Git*.swift",
   "supacodeTests/RemoteSSHCommandTests.swift",
   "supacodeTests/ShellClient*.swift",
-  "supacodeTests/SocketLivenessCLITests.swift",
+  "supacodeTests/*CLITests.swift",
   "supacodeTests/WorktreeEnvironmentTests.swift",
-  "supacodeTests/WorktreeStatusCLITests.swift",
 ]
 
 // AppFeature and RepositoriesFeature suites, the two biggest TestStore
@@ -190,10 +189,10 @@ let project = Project(
       deploymentTargets: .macOS("26.0"),
       infoPlist: .default,
       buildableFolders: [
-        "supacode-cli",
+        "supacode-cli"
       ],
       dependencies: [
-        .external(name: "ArgumentParser"),
+        .external(name: "ArgumentParser")
       ],
       settings: .settings(
         base: [
@@ -228,10 +227,10 @@ let project = Project(
       deploymentTargets: .macOS("26.0"),
       infoPlist: .default,
       resources: [
-        .folderReference(path: "Resources/Skills"),
+        .folderReference(path: "Resources/Skills")
       ],
       buildableFolders: [
-        "SupacodeSettingsShared",
+        "SupacodeSettingsShared"
       ],
       dependencies: [
         .external(name: "ComposableArchitecture"),
@@ -241,7 +240,7 @@ let project = Project(
       ],
       settings: .settings(
         base: [
-          "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+          "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor"
         ],
         defaultSettings: .essential
       )
@@ -254,7 +253,7 @@ let project = Project(
       deploymentTargets: .macOS("26.0"),
       infoPlist: .default,
       buildableFolders: [
-        "SupacodeSettingsFeature",
+        "SupacodeSettingsFeature"
       ],
       dependencies: [
         .target(name: "SupacodeSettingsShared"),
@@ -264,7 +263,7 @@ let project = Project(
       ],
       settings: .settings(
         base: [
-          "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+          "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor"
         ],
         defaultSettings: .essential
       )
@@ -313,10 +312,10 @@ let project = Project(
           "OTHER_LDFLAGS": "$(inherited) -lc++",
         ],
         debug: [
-          "CODE_SIGN_ENTITLEMENTS": "supacode/supacodeDebug.entitlements",
+          "CODE_SIGN_ENTITLEMENTS": "supacode/supacodeDebug.entitlements"
         ],
         release: [
-          "CODE_SIGN_ENTITLEMENTS": "supacode/supacode.entitlements",
+          "CODE_SIGN_ENTITLEMENTS": "supacode/supacode.entitlements"
         ],
         defaultSettings: .essential
       )
@@ -327,7 +326,7 @@ let project = Project(
         SourceFileGlob.glob(
           "supacodeTests/**",
           excluding: featureTestSources + gitTestSources + terminalTestSources
-        ),
+        )
       ]
     ),
     testBundle(
@@ -358,10 +357,10 @@ let project = Project(
         ],
         configuration: .debug
       )
-    ),
+    )
   ],
   additionalFiles: [
-    "Configurations/**",
+    "Configurations/**"
   ],
   resourceSynthesizers: []
 )
