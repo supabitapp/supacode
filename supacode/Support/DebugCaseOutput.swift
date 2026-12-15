@@ -43,7 +43,7 @@ struct LogActionsReducer<Base: Reducer>: Reducer where Base.State: Equatable {
       let previousState = state
       let effects = base.reduce(into: &state, action: action)
       if previousState != state, let diff = CustomDump.diff(previousState, state) {
-        print(diff)
+        logger.debug(diff)
       }
       return effects
     #else
