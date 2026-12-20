@@ -21,7 +21,7 @@ nonisolated enum SocketDiscovery {
   /// Throws when the directory exists but cannot be read (e.g. permission denied).
   static func listAll() throws -> [String] {
     let uid = getuid()
-    let directory = "/tmp/supacode-\(uid)"
+    let directory = "/tmp/\(HostAppIdentity.dataName)-\(uid)"
     let entries: [String]
     do {
       entries = try FileManager.default.contentsOfDirectory(atPath: directory)

@@ -3,7 +3,7 @@ import Foundation
 public nonisolated enum SupacodePaths {
   public static var baseDirectory: URL {
     FileManager.default.homeDirectoryForCurrentUser
-      .appending(path: ".supacode", directoryHint: .isDirectory)
+      .appending(path: ".\(SupacodeBuildIdentity.dataName)", directoryHint: .isDirectory)
   }
 
   public static var reposDirectory: URL {
@@ -28,7 +28,7 @@ public nonisolated enum SupacodePaths {
       root = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: ".config", directoryHint: .isDirectory)
     }
-    return root.appending(path: "supacode", directoryHint: .isDirectory)
+    return root.appending(path: SupacodeBuildIdentity.dataName, directoryHint: .isDirectory)
   }
 
   public static func repositoryDirectory(for rootURL: URL) -> URL {

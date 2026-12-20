@@ -38,7 +38,7 @@ final class AgentHookSocketServer {
     } else {
       let uid = getuid()
       let pid = ProcessInfo.processInfo.processIdentifier
-      directory = "/tmp/supacode-\(uid)"
+      directory = "/tmp/\(SupacodeBuildIdentity.dataName)-\(uid)"
       path = "\(directory)/pid-\(pid)"
     }
 

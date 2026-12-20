@@ -72,3 +72,4 @@ fastlane/test_output
 *.profraw
 .env
 .DS_Store
+Configurations/Local.xcconfig

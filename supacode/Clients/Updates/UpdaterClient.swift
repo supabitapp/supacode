@@ -72,7 +72,7 @@ private enum SparkleUpdater {
 }
 
 nonisolated extension UpdaterClient: DependencyKey {
-  static let liveValue = UpdaterClient(
+  private static let sparkleValue = UpdaterClient(
     configure: { checks, downloads, checkInBackground in
       let updater = SparkleUpdater.updater
       updater.automaticallyChecksForUpdates = checks
@@ -93,6 +93,14 @@ nonisolated extension UpdaterClient: DependencyKey {
       SparkleUpdater.updater.checkForUpdates()
     }
   )
+
+  private static let disabledValue = UpdaterClient(
+    configure: { _, _, _ in },
+    setUpdateChannel: { _ in },
+    checkForUpdates: {}
+  )
+
+  static let liveValue = SupacodeBuildIdentity.updatesEnabled ? sparkleValue : disabledValue
 
   static let testValue = UpdaterClient(
     configure: { _, _, _ in },

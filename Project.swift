@@ -186,7 +186,7 @@ let project = Project(
       name: "supacode-cli",
       destinations: .macOS,
       product: .commandLineTool,
-      bundleId: "app.supabit.supacode.cli",
+      bundleId: "app.supabit.supacode$(SUPACODE_BUNDLE_ID_SUFFIX).cli",
       deploymentTargets: .macOS("26.0"),
       infoPlist: .default,
       buildableFolders: [
@@ -273,7 +273,7 @@ let project = Project(
       name: "supacode",
       destinations: .macOS,
       product: .app,
-      bundleId: "app.supabit.supacode",
+      bundleId: "app.supabit.supacode$(SUPACODE_BUNDLE_ID_SUFFIX)",
       deploymentTargets: .macOS("26.0"),
       infoPlist: .file(path: "supacode/Info.plist"),
       resources: appResources,

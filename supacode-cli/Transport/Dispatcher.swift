@@ -48,7 +48,7 @@ nonisolated enum Dispatcher {
   private static func launchApp() throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    process.arguments = ["-a", "Supacode"]
+    process.arguments = ["-a", HostAppIdentity.bundleURL?.path ?? "Supacode"]
     let stderrPipe = Pipe()
     process.standardError = stderrPipe
     try process.run()

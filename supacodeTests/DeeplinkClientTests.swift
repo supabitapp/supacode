@@ -7,6 +7,21 @@ import Testing
 struct DeeplinkClientTests {
   private let parse = DeeplinkClient.liveValue.parse
 
+  // MARK: - Canonicalization.
+
+  @Test func localSchemeIsRewrittenToSupacode() {
+    let url = URL(string: "supacode-local://worktree/abc/select?x=1")!
+    let result = DeeplinkClient.canonicalized(url, localScheme: "supacode-local")
+    #expect(result.absoluteString == "supacode://worktree/abc/select?x=1")
+  }
+
+  @Test func otherSchemesAreUnchangedByCanonicalization() {
+    let url = URL(string: "https://example.com/a")!
+    #expect(DeeplinkClient.canonicalized(url, localScheme: "supacode-local") == url)
+    let official = URL(string: "supacode://help")!
+    #expect(DeeplinkClient.canonicalized(official, localScheme: "supacode") == official)
+  }
+
   // MARK: - Open.
 
   @Test func emptyURLReturnsOpen() {

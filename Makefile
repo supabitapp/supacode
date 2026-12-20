@@ -126,8 +126,9 @@ install-dev-build: build-app # install dev build to /Applications
 	settings="$$(xcodebuild -workspace "$(PROJECT_WORKSPACE)" -scheme "$(APP_SCHEME)" -configuration Debug -derivedDataPath "$(DERIVED_DATA_PATH)" -showBuildSettings -json 2>/dev/null)"; \
 	build_dir="$$(echo "$$settings" | jq -r '.[0].buildSettings.BUILT_PRODUCTS_DIR')"; \
 	product="$$(echo "$$settings" | jq -r '.[0].buildSettings.FULL_PRODUCT_NAME')"; \
+	name="$$(echo "$$settings" | jq -r '.[0].buildSettings.SUPACODE_INSTALL_NAME')"; \
 	src="$$build_dir/$$product"; \
-	dst="/Applications/$$product"; \
+	dst="/Applications/$$name.app"; \
 	if [ ! -d "$$src" ]; then \
 		echo "app not found: $$src"; \
 		exit 1; \

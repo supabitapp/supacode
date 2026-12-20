@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated struct CLIInstaller {
-  private static let installPath = "/usr/local/bin/supacode"
+  private static let installPath = "/usr/local/bin/\(SupacodeBuildIdentity.dataName)"
 
   /// Returns the path to the CLI binary inside the app bundle.
   static var bundledCLIPath: String? {

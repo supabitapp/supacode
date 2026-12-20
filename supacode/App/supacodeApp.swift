@@ -104,7 +104,8 @@ final class SupacodeAppDelegate: NSObject, NSApplicationDelegate {
     return !sender.surfaceMainWindow()
   }
 
-  func application(_ application: NSApplication, open urls: [URL]) {
+  func application(_ application: NSApplication, open rawURLs: [URL]) {
+    let urls = rawURLs.map { DeeplinkClient.canonicalized($0) }
     guard let appStore else {
       SupaLogger("Deeplink").warning(
         "Deeplink received before store initialized, buffering: \(urls.map(DeeplinkClient.loggingDescription))"

@@ -330,7 +330,7 @@ nonisolated enum ZmxSessionListParser {
 /// is 104, default socket dir is ~58); `supa-<UUID>` lands at 41, leaving
 /// headroom for a longer custom `ZMX_DIR`.
 nonisolated enum ZmxSessionID {
-  static let prefix = "supa-"
+  static let prefix = SupacodeBuildIdentity.zmxSessionPrefix
 
   static func make(surfaceID: UUID) -> String {
     prefix + surfaceID.uuidString.lowercased()

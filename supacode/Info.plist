@@ -13,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDisplayName</key>
-	<string>Supacode</string>
+	<string>$(SUPACODE_DISPLAY_NAME)</string>
 	<key>CFBundleName</key>
-	<string>Supacode</string>
+	<string>$(SUPACODE_DISPLAY_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -24,6 +24,14 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>SupacodeReleaseDay</key>
 	<string>$(SUPACODE_RELEASE_DAY)</string>
+	<key>SupacodeDataName</key>
+	<string>$(SUPACODE_DATA_NAME)</string>
+	<key>SupacodeURLScheme</key>
+	<string>$(SUPACODE_URL_SCHEME)</string>
+	<key>SupacodeZmxSessionPrefix</key>
+	<string>$(SUPACODE_ZMX_PREFIX)</string>
+	<key>SupacodeUpdatesEnabled</key>
+	<string>$(SUPACODE_UPDATES_ENABLED)</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>A program running within Supacode would like to use AppleScript.</string>
 	<key>NSAudioCaptureUsageDescription</key>
@@ -80,7 +88,7 @@
 			<string>sh.supacode.deeplink</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>supacode</string>
+				<string>$(SUPACODE_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>

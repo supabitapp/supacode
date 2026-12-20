@@ -5,6 +5,18 @@ import SupacodeSettingsShared
 nonisolated struct DeeplinkClient: Sendable {
   var parse: @Sendable (URL) -> Deeplink?
 
+  /// Rewrites a local build's own scheme to `supacode` so the parser sees one scheme.
+  nonisolated static func canonicalized(
+    _ url: URL,
+    localScheme: String = SupacodeBuildIdentity.urlScheme
+  ) -> URL {
+    guard localScheme != "supacode", url.scheme?.lowercased() == localScheme.lowercased(),
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return url }
+    components.scheme = "supacode"
+    return components.url ?? url
+  }
+
   nonisolated static func loggingDescription(_ url: URL) -> String {
     url.host == "activate" ? "supacode://activate" : url.absoluteString
   }
