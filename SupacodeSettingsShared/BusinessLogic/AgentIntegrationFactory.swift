@@ -25,6 +25,8 @@ nonisolated enum AgentIntegrationFactory {
       case .claude: claude(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)
       case .codex: codex(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)
       case .copilot: copilot(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)
+      case .devin:
+        Parts(components: [skillsComponent(agent: .devin, configDirectoryURL: resolvedConfigDir)])
       case .grok: grok(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)
       case .hermes: hermes(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)
       case .kimi: kimi(configDirectoryURL: resolvedConfigDir, fileManager: fileManager)

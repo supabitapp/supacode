@@ -57,6 +57,16 @@ struct ProgramStatusReportTests {
     #expect(report?.progress == nil)
   }
 
+  @Test func devinReportsBlockedAndErrorStates() {
+    let blocked = ProgramStatusReport.parse(body: "state=blocked:app=devin")
+    #expect(blocked?.agent == .devin)
+    #expect(blocked?.state == .blocked)
+
+    let error = ProgramStatusReport.parse(body: "state=error:app=devin")
+    #expect(error?.agent == .devin)
+    #expect(error?.state == .error)
+  }
+
   @Test func clearWithAnIDAddressesThatRecord() {
     let report = ProgramStatusReport.parse(body: "state=clear:id=agent/sub")
 
@@ -166,7 +176,8 @@ struct ProgramStatusReportTests {
   // MARK: - app.
 
   @Test(arguments: [
-    ("claude-code", SkillAgent.claude), ("codex", .codex), ("omp", .omp), ("opencode", .opencode), ("pi", .pi),
+    ("claude-code", SkillAgent.claude), ("codex", .codex), ("devin", .devin), ("omp", .omp), ("opencode", .opencode),
+    ("pi", .pi),
   ])
   func appNamesTheAgent(_ app: String, _ agent: SkillAgent) {
     #expect(ProgramStatusReport.parse(body: "state=idle:app=\(app)")?.agent == agent)
@@ -312,7 +323,7 @@ struct SkillAgentProgramStatusTests {
 
   @Test func onlyTheAgentsThatReportOverOSC7501HaveAnApp() {
     let reporting = SkillAgent.allCases.filter { $0.programStatusApp != nil }
-    #expect(Set(reporting) == [.claude, .codex, .omp, .opencode, .pi])
+    #expect(Set(reporting) == [.claude, .codex, .devin, .omp, .opencode, .pi])
   }
 
   @Test(arguments: ["", "claude", "Claude-Code", "cargo", "codex "])
