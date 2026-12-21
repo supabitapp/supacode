@@ -29,7 +29,7 @@ Preconditions:
 - **New tab.** Run `T="$($S cli <run> -- tab new -w "$W" --title verify-tab)"`. Stdout is one UUID, `tab list` now prints two, and `tab list -w "$W" -f` prints `$T`. The AX `window` name becomes `seed-repo · verify-tab`.
 - **Type into it.** Run `$S cli <run> -- tab send -w "$W" -t "$T" -i 'echo tab-proof > /tmp/sv-<run>/seed-repo/tab-proof.txt'`. Exit `0`. Poll for the file and `cat` it. It contains `tab-proof`. A screenshot (`$S shot <run> tab-after-send`) shows the command echoed at the shell prompt.
 - **Rename.** Run `$S cli <run> -- tab rename -w "$W" -t "$T" --title renamed-tab`, then `$S ax <run> tab-renamed`. The `window` name is `seed-repo · renamed-tab`. `--title ""` clears the override, and the `window` name returns to the shell's title.
-- **Background and move.** Run `B="$($S cli <run> -- tab new -w "$W" --background)"`. `tab list -f` still prints `$T`. Then `$S cli <run> -- tab move -w "$W" -t "$B" -d right`, and `pane list -w "$W"` prints two pane UUIDs.
+- **Background and move.** Run `B="$($S cli <run> -- tab new -w "$W" --background)"`. `tab list -f` still prints `$T`. Then `$S cli <run> -- tab move -w "$W" -t "$B" -d right`, and `pane list -w "$W"` prints two pane UUIDs. The move focuses the moved tab, so `tab list -f` now prints `$B`.
 - **Close.** Run `$S cli <run> -- tab close -w "$W" -t "$T"` and the same for `$B`. Closing a pane's last tab also closes that pane. `tab list` prints only the default tab UUID. Poll `$S sessions <run>` until it prints only `supa-<default tab uuid, lowercased>`. The session ends after `tab close` returns.
 - **Closed tab.** Run `$S cli <run> -- tab focus -w "$W" -t "$T"`. Exit `1` with `Error: The tab could not be found. It may have been closed.` The main window also shows a `Tab not found` alert. Dismiss it as described in `SKILL.md` under Alerts.
 - **Proof.** Keep `tabs-before.png`, `tab-after-send.png`, `tab-renamed.ax.json`, `cli.log`, and the `cat` output of `tab-proof.txt`.
@@ -41,4 +41,5 @@ Preconditions:
 - The shell is the user's real login shell (fish on some machines), so prompt text varies. Assert on files, not on the prompt.
 - zmx session names are `supa-` plus the lowercased tab UUID.
 - `tab new --background` leaves focus where it was, so the window title does not change. Use it only when the journey is about background creation.
+- `tab move` on a tab that is alone in its pane fails with exit `1` (`Its pane has only this tab, or is in window mode, so there is nothing to split off.`) and leaves an alert in the main window. Dismiss it as described in `SKILL.md` under Alerts.
 - `tab new --title " "` fails in the CLI with exit `64`: `--title cannot be blank. Omit it to keep the terminal title.`

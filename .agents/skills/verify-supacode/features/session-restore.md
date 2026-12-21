@@ -10,7 +10,7 @@ A worktree's panes, tabs, and terminal sessions survive quitting Supacode. On th
 
 ## How to get to it (user POV)
 
-- Quit Supacode with `Terminate Sessions on Quit` off, which is the default, then open it again.
+- Quit Supacode with `Terminate sessions on quit` off, which is the default, then open it again.
 
 ## Driving it with supacode-verify
 
@@ -24,5 +24,5 @@ Run `$S journey terminal-restore` with no run open. The steps live in `journeys/
 
 ## Gotchas
 
-- `relaunch` quits with an AppleScript `quit` event, which skips the `Quit Supacode` menu item. The quit confirmation and `Terminate Sessions on Quit` do not apply on that path: with the setting on, both sessions still survived a relaunch. The menu item needs physical input and has not been driven.
+- `relaunch` quits with an AppleScript `quit` event, which skips the `Quit Supacode` menu item. The quit confirmation and `Terminate sessions on quit` do not apply on that path: with the setting on, both sessions still survived a relaunch. The menu item needs physical input and has not been driven.
 - A terminal does not repaint while its window is covered by other windows. A screenshot taken after a `pane resize` on a covered window shows empty panes, even though both shells ran their commands. The panes paint once the window is visible. Assert on files, not on terminal text in a screenshot.

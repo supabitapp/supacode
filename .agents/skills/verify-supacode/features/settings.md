@@ -33,4 +33,4 @@ Preconditions:
 - `config.json` requires `appearanceMode`, `updatesAutomaticallyCheckForUpdates`, and `updatesAutomaticallyDownloadUpdates`. A file without them is renamed to `config.json.corrupt-<ts>` and replaced with defaults. Never hand-write a partial config.
 - The Settings window title is the current section label, not `Settings`. The window id stays the same while you switch sections, so re-read the title rather than the id.
 - `Terminal` and `License` have no CLI verb. Reach them through the sidebar `cell` items.
-- `settings repo` without `-r` fails in the CLI unless `$SUPACODE_REPO_ID` is set.
+- `settings repo` without `-r` fails in the CLI with exit `64` (`Missing repo ID. Pass -r <id> or run inside a Supacode terminal ($SUPACODE_REPO_ID).`) unless `$SUPACODE_REPO_ID` is set.
