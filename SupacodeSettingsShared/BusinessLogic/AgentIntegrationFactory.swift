@@ -48,8 +48,7 @@ nonisolated enum AgentIntegrationFactory {
   }
 
   /// What installing means for one agent, plus what an older Supacode
-  /// installed that this version removes. Agents with a
-  /// `SkillAgent.programStatusApp` report over OSC 7501, so their hooks are retired.
+  /// installed that this version removes.
   struct Parts {
     var components: [AgentIntegration.Component]
     var retired: [AgentIntegration.Component] = []

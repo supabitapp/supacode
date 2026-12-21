@@ -16,8 +16,6 @@ public nonisolated enum SkillAgent: String, Equatable, Sendable, CaseIterable, C
   case pi
 
   /// Path under the user's home where the agent stores its config
-  /// (e.g. `.gemini/antigravity-cli`, `.claude`, `.codex`, `.copilot`, `.grok`,
-  /// `.hermes`, `.kimi-code`, `.kiro`, `.omp/agent`, `.pi/agent`, `.config/opencode`).
   public var configDirectoryName: String {
     switch self {
     case .antigravity: ".gemini/antigravity-cli"
@@ -107,15 +105,12 @@ public nonisolated enum SkillAgent: String, Equatable, Sendable, CaseIterable, C
   }
 
   /// Whether the agent surfaces a given capability, for the settings grid.
-  /// Hand-maintained from each agent's installed hook events (not exposed as a
-  /// readable set). Keep in sync with the per-agent hook definitions.
   public func supports(_ feature: AgentFeature) -> Bool {
     switch feature {
     case .activityBadge, .idleBadge, .skills:
       true
     case .inputNeededBadge:
-      self == .claude || self == .grok || self == .copilot || self == .devin || self == .kimi
-        || self == .opencode
+      [.claude, .grok, .copilot, .devin, .kimi, .opencode].contains(self)
     case .errorDetection:
       self == .claude || self == .antigravity || self == .devin
     case .compactionBadge:

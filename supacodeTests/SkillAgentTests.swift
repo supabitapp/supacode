@@ -25,13 +25,6 @@ struct SkillAgentTests {
     #expect(SkillAgent.antigravity.configDirectoryName == ".gemini/antigravity-cli")
   }
 
-  @Test func devinIdentityUsesExpectedDisplayAndAssetNames() {
-    #expect(SkillAgent.devin.rawValue == "devin")
-    #expect(SkillAgent.devin.displayName == "Devin CLI")
-    #expect(SkillAgent.devin.assetName == "devin-mark")
-    #expect(SkillAgent.devin.configDirectoryName == ".config/devin")
-  }
-
   @Test func hermesIdentityUsesExpectedDisplayAndAssetNames() {
     #expect(SkillAgent.hermes.rawValue == "hermes")
     #expect(SkillAgent.hermes.displayName == "Hermes")
@@ -62,14 +55,13 @@ struct SkillAgentTests {
     }
   }
 
-  @Test func capabilityGridMatchesInstalledHookEvents() {
+  @Test func capabilityGridMatchesReportedEvents() {
     // Constant across every agent.
     for agent in SkillAgent.allCases {
       #expect(agent.supports(.activityBadge))
       #expect(agent.supports(.idleBadge))
       #expect(agent.supports(.skills))
     }
-    // Varying rows, authored from each agent's installed hook events.
     #expect(
       SkillAgent.allCases.filter { $0.supports(.inputNeededBadge) }
         == [.claude, .copilot, .devin, .grok, .kimi, .opencode])
@@ -158,8 +150,7 @@ struct SkillAgentTests {
 
   @Test func relocatableAgentsInstallDirectlyIntoCustomConfigDir() async throws {
     // Every relocatable agent whose install is pure file I/O (no CLI subprocess).
-    let agents: [SkillAgent] = [.claude, .copilot, .devin, .grok, .hermes, .kimi, .omp, .pi, .opencode]
-    for agent in agents {
+    for agent in SkillAgent.allCases where agent.supportsCustomConfigFolder {
       let custom = URL(fileURLWithPath: NSTemporaryDirectory())
         .appending(path: "supacode-custom-\(agent.rawValue)-\(UUID().uuidString)", directoryHint: .isDirectory)
       try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)

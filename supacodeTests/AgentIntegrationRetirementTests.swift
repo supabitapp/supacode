@@ -152,7 +152,8 @@ struct AgentIntegrationRetirementTests {
 
     if agent.programStatusApp != nil {
       #expect(integration.components.map(\.kind) == [.skills])
-      #expect(integration.retiredComponents.map(\.kind) == (agent == .devin ? [] : [.hooks]))
+      let legacyHookAgents: Set<SkillAgent> = [.claude, .codex, .omp, .opencode, .pi]
+      #expect(integration.retiredComponents.map(\.kind) == (legacyHookAgents.contains(agent) ? [.hooks] : []))
     } else {
       #expect(integration.components.map(\.kind) == [.hooks, .skills])
       #expect(integration.retiredComponents.isEmpty)

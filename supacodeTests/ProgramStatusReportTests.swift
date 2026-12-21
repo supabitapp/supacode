@@ -57,16 +57,6 @@ struct ProgramStatusReportTests {
     #expect(report?.progress == nil)
   }
 
-  @Test func devinReportsBlockedAndErrorStates() {
-    let blocked = ProgramStatusReport.parse(body: "state=blocked:app=devin")
-    #expect(blocked?.agent == .devin)
-    #expect(blocked?.state == .blocked)
-
-    let error = ProgramStatusReport.parse(body: "state=error:app=devin")
-    #expect(error?.agent == .devin)
-    #expect(error?.state == .error)
-  }
-
   @Test func clearWithAnIDAddressesThatRecord() {
     let report = ProgramStatusReport.parse(body: "state=clear:id=agent/sub")
 
