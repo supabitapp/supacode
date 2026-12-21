@@ -76,14 +76,15 @@ the sandbox, not Supacode. Re-run the command with escalated permissions
 
 ## Gotchas
 
-- A new worktree's first tab may already be running an agent started by the
-  repository's setup script. For a separate shell, capture the new tab's ID
-  with `TAB_ID=$(supacode tab new -w "$WT")`.
-- `worktree delete` also deletes the local branch by default, even if you reused it.
-  To keep the branch, turn off "Delete local branch with worktree" in
-  Settings → Worktrees before deleting the worktree.
-- If a worktree ID isn't found, check `supacode worktree list` before retrying.
-  A missing directory can still have a worktree entry and running terminals.
+- Capture the worktree ID with `WT=$(supacode repo worktree-new -r "$REPO_ID")`.
+  The setup script may start an agent in the first tab. For a separate
+  shell, use `TAB_ID=$(supacode tab new -w "$WT")`.
+- `worktree delete` deletes the local branch by default, even if it has
+  unpushed commits. To hide a worktree while keeping the branch and files,
+  use `supacode worktree archive -w "$WT"`.
+- If an ID isn't in `supacode worktree list`, stop retrying deletion.
+  If the directory is gone but the ID is still listed, deleting the entry
+  also closes its running terminals.
 - Remove repositories in the app. The CLI can open and list repositories
   but cannot remove them.
 - By default, terminal sessions survive quitting Supacode. Close a session
@@ -126,7 +127,7 @@ supacode worktree stop [-w <id>] [-c <uuid>] [--background]        # Stop script
 supacode worktree script list [-w <id>]             # List configured scripts (id / kind / name).
 supacode worktree archive [-w <id>] [--background]                 # Archive worktree.
 supacode worktree unarchive [-w <id>] [--background]               # Unarchive worktree.
-supacode worktree delete [-w <id>] [--background]                  # Delete worktree.
+supacode worktree delete [-w <id>] [--background]                  # Delete the worktree and, by default, its local branch.
 supacode worktree pin [-w <id>] [--background]                     # Pin worktree.
 supacode worktree unpin [-w <id>] [--background]                   # Unpin worktree.
 supacode worktree appearance [-w <id>] [--title <title>] [--color <value>]  # Read stored title/tint overrides; flags update them (empty title or color none clears).
