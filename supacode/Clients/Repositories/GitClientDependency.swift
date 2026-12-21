@@ -24,6 +24,7 @@ nonisolated struct GitClientDependency: Sendable {
   var registeredWorktrees: @Sendable (URL) async throws -> [Worktree]
   var reconcileSupacodeLocks: @Sendable (URL) async -> Void
   var localBranchNames: @Sendable (URL) async throws -> Set<String>
+  var branchAvailability: @Sendable (_ branch: String, _ repoRoot: URL) async throws -> GitBranchAvailability
   var renameBranch: @Sendable (_ oldName: String, _ newName: String, _ repoRoot: URL) async throws -> Void
   var isValidBranchName: @Sendable (String, URL) async -> Bool
   var branchInventory: @Sendable (URL, [String]) async throws -> GitBranchInventory
@@ -221,6 +222,7 @@ nonisolated extension GitClientDependency: DependencyKey {
       registeredWorktrees: { try await GitClient(shell: shell).gitWorktrees(for: $0) },
       reconcileSupacodeLocks: { await GitClient(shell: shell).reconcileSupacodeLocks(for: $0) },
       localBranchNames: { try await GitClient(shell: shell).localBranchNames(for: $0) },
+      branchAvailability: { try await GitClient(shell: shell).branchAvailability($0, for: $1) },
       renameBranch: { oldName, newName, repoRoot in
         try await GitClient(shell: shell).renameBranch(from: oldName, to: newName, for: repoRoot)
       },
@@ -327,6 +329,7 @@ nonisolated extension GitClientDependency: DependencyKey {
       registeredWorktrees: { _ in [] },
       reconcileSupacodeLocks: { _ in },
       localBranchNames: unimplemented("GitClientDependency.localBranchNames"),
+      branchAvailability: { _, _ in .absent },
       renameBranch: unimplemented("GitClientDependency.renameBranch"),
       isValidBranchName: unimplemented("GitClientDependency.isValidBranchName", placeholder: true),
       branchInventory: unimplemented("GitClientDependency.branchInventory"),
