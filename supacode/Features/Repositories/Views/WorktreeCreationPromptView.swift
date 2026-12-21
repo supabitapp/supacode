@@ -209,7 +209,7 @@ private struct WorktreeRefPickerField<TopRows: View>: View {
           .onKeyPress(.upArrow) { moveHighlight(by: -1) }
           .onKeyPress(.return) { commitHighlighted() }
         // Browse: the hierarchical menu, kept for when you don't know the branch name up front.
-        Menu {
+        WorktreeBrowseMenu(title: menuLabel) {
           topRows
 
           Divider()
@@ -228,10 +228,6 @@ private struct WorktreeRefPickerField<TopRows: View>: View {
           } else {
             Text("Loading branches…")
           }
-        } label: {
-          Text(menuLabel)
-            .lineLimit(1)
-            .truncationMode(.middle)
         }
         // Cap and pin trailing so a long ref can't crowd the search field yet still grazes the right edge.
         .frame(maxWidth: 160, alignment: .trailing)
@@ -287,6 +283,31 @@ private struct WorktreeRefPickerField<TopRows: View>: View {
   private func select(_ ref: String) {
     onSelect(ref)
     query = ""
+  }
+}
+
+private struct WorktreeBrowseMenu<Content: View>: NSViewRepresentable {
+  let title: String
+  @ViewBuilder let content: Content
+
+  func makeNSView(context: Context) -> NSPopUpButton {
+    let button = NSPopUpButton(title: title, pullDownMenu: NSMenu())
+    button.isBordered = false
+    button.lineBreakMode = .byTruncatingMiddle
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return button
+  }
+
+  func updateNSView(_ button: NSPopUpButton, context: Context) {
+    button.title = title
+    button.isEnabled = context.environment.isEnabled
+    button.menu = NSHostingMenu(rootView: pullDownItems)
+  }
+
+  @ViewBuilder private var pullDownItems: some View {
+    Text(title)
+    content
   }
 }
 
@@ -476,17 +497,8 @@ private struct WorktreeRefMenuItem: View {
   let action: () -> Void
 
   var body: some View {
-    Button(action: action) {
-      if isSelected {
-        Label {
-          label
-        } icon: {
-          Image(systemName: "checkmark")
-            .accessibilityHidden(true)
-        }
-      } else {
-        label
-      }
+    Toggle(isOn: Binding(get: { isSelected }, set: { _ in action() })) {
+      label
     }
   }
 }
