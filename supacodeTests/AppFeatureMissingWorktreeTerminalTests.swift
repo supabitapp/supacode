@@ -71,14 +71,13 @@ struct AppFeatureMissingWorktreeTerminalTests {
   @Test(.dependencies) func openTabsStayReachable() async {
     let (store, sent) = makeStore()
 
-    await store.send(.selectTerminalTabAtIndex(2))
-    await store.send(.selectNextTerminalTab)
-    await store.send(.selectPreviousTerminalTab)
-    await store.send(.focusSplit(.left))
-    await store.send(.toggleSplitZoom)
-    await store.send(.equalizeSplits)
-    await store.send(.toggleWindowModeForFocusedPane)
-    await store.finish()
+    await store.send(.selectTerminalTabAtIndex(2)).finish()
+    await store.send(.selectNextTerminalTab).finish()
+    await store.send(.selectPreviousTerminalTab).finish()
+    await store.send(.focusSplit(.left)).finish()
+    await store.send(.toggleSplitZoom).finish()
+    await store.send(.equalizeSplits).finish()
+    await store.send(.toggleWindowModeForFocusedPane).finish()
 
     #expect(
       sent.value == [
