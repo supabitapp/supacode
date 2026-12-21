@@ -76,26 +76,18 @@ the sandbox, not Supacode. Re-run the command with escalated permissions
 
 ## Gotchas
 
-- **A new worktree's first tab runs the setup script.** `repo worktree-new`
-  runs the repository's setup script there, so if it starts an agent, one is
-  already running. Open your own tab with `tab new` instead of reusing it.
-- **Text sent to a running agent is not submitted.** No pane or tab command
-  types into an existing tab, and the deprecated `surface focus -i` leaves the
-  text in the agent's input box. Pass the prompt as an argument to a new tab:
-  `TAB_ID=$(supacode tab new -w "$WT" -i 'claude "<prompt>"')`.
-- **`worktree delete` deletes the local branch too** while Settings → Worktrees
-  → "Delete local branch with worktree" is on (the default). Push the branch
-  first if you need it; remote branches are not touched.
-- **`No worktree matching the deeplink could be found. It may have been removed.`**
-  means Supacode no longer lists that worktree, often because its directory is
-  gone. Nothing is left to delete: confirm with `supacode worktree list`
-  instead of retrying.
-- **The CLI cannot remove a repository.** `repo` only has `list`, `open`, and
-  `worktree-new`. Ask the user to remove a stale repository in the app.
-- **Terminals outlive the app.** Sessions run inside `zmx` and survive Quit
-  unless Settings → Terminal → "Terminate sessions on quit" is on (off by
-  default); a reboot ends them. Close a tab you no longer need with
-  `supacode tab close -t "$TAB_ID"` rather than relying on Quit.
+- A new worktree's first tab may already be running an agent started by the
+  repository's setup script. For a separate shell, capture the new tab's ID
+  with `TAB_ID=$(supacode tab new -w "$WT")`.
+- `worktree delete` also deletes the local branch by default. If the branch
+  must survive, only delete the worktree if “Delete local branch with worktree”
+  is off in Settings → Worktrees.
+- If a worktree ID isn't found, check `supacode worktree list` before retrying.
+  A missing directory can still have a worktree entry and running terminals.
+- Remove repositories in the app. The CLI can open and list repositories
+  but cannot remove them.
+- By default, terminal sessions survive quitting Supacode. Close a session
+  you started with `supacode tab close -w "$WT" -t "$TAB_ID"`.
 
 ## Environment
 
