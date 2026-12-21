@@ -877,7 +877,9 @@ struct GitClient {
                   detail: detail,
                   createdAt: createdAt
                 )
-                if let adminDir = Self.adminDirectory(forWorktreeAt: worktreeURL) {
+                if output.stderr.contains("Preparing worktree ("),
+                  let adminDir = Self.adminDirectory(forWorktreeAt: worktreeURL)
+                {
                   Self.writeSupacodeLock(at: adminDir)
                 }
                 continuation.yield(.finished(worktree))

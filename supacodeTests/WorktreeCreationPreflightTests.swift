@@ -119,7 +119,8 @@ struct WorktreeCreationPreflightTests {
         branchName: "feature", targetDirectory: target, targetState: state, takenNames: names, worktrees: [],
         existingBranch: existingBranch)
     }
-    #expect(claim(.absent) == .failure(.nameTaken))
+    #expect(claim(.absent) == .failure(.branchNotFound("feature")))
+    #expect(claim(.absent, names: .init(branches: [])) == .failure(.branchNotFound("feature")))
     #expect(
       claim(.reusable)
         == .success(

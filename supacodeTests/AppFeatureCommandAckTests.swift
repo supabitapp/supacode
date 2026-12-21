@@ -396,6 +396,33 @@ struct AppFeatureCommandAckTests {
     #expect(response?["error"] as? String == "boom")
   }
 
+  @Test(.dependencies) func remoteWorktreeReuseFailsTheCommand() async {
+    let repository = Repository(
+      location: .remote(RemoteHost(alias: "devbox"), path: "/tmp/repo"),
+      kind: .git, name: "repo", worktrees: [])
+    var repositories = RepositoriesFeature.State()
+    repositories.repositories = [repository]
+    let initial = AppFeature.State(repositories: repositories, settings: SettingsFeature.State())
+    let store = TestStore(initialState: initial) { AppFeature() }
+    store.exhaustivity = .off
+    let (readFD, writeFD) = makePipe()
+    defer { close(readFD) }
+
+    await store.send(
+      .deeplink(
+        .repoWorktreeNew(
+          repositoryID: repository.id, branch: "feature", baseRef: nil, fetchOrigin: false,
+          worktreeName: nil, worktreePath: nil, reuseExistingBranch: true),
+        source: .socket, responseFD: writeFD, timeoutSeconds: 0))
+    await store.receive(\.repositories.worktreeCreationRejected)
+    await store.finish()
+
+    #expect(store.state.pendingCommandAcks.isEmpty)
+    let response = readPipeJSON(readFD)
+    #expect(response?["ok"] as? Bool == false)
+    #expect((response?["error"] as? String)?.contains("local repository") == true)
+  }
+
   @Test(.dependencies) func worktreeNewAckDrainsOnPromptCancel() async {
     let worktree = makeWorktree()
     let pendingID = WorktreeID("pending:cli-55")

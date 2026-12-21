@@ -2887,6 +2887,19 @@ struct AppFeatureDeeplinkTests {
     #expect(observedSetUpstream.value?.root == URL(fileURLWithPath: "/tmp/repo"))
   }
 
+  @Test(.dependencies, arguments: [nil, "", "  "])
+  func repoWorktreeReuseNeverGeneratesABranchName(_ branch: String?) async {
+    let store = makeStore(worktree: makeWorktree())
+    await store.send(
+      .deeplink(
+        .repoWorktreeNew(
+          repositoryID: "/tmp/repo", branch: branch, baseRef: nil, fetchOrigin: false,
+          worktreeName: nil, worktreePath: nil, reuseExistingBranch: true)))
+    await store.finish()
+    #expect(store.state.alert?.title == TextState("Branch name required"))
+    #expect(store.state.repositories.pendingWorktrees.isEmpty)
+  }
+
   @Test(.dependencies) func repoWorktreeNewThreadsReuseExistingBranch() async {
     let worktree = makeWorktree()
     let classifiedBranch = LockIsolated<String?>(nil)

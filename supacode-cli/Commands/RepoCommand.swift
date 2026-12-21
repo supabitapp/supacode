@@ -80,9 +80,9 @@ extension RepoCommand {
 
     @Flag(
       help: """
-        Check out --branch if it already exists and no worktree has it, instead of refusing the \
-        name. A reused branch keeps its own base and tracking, so --base, --fetch, and --upstream \
-        apply only when the branch is created (local repositories).
+        Require an existing --branch in a local repository that no worktree has checked out. \
+        Keeps its commit and tracking. Ignores --base, --fetch, --upstream and --no-upstream. \
+        Deleting the worktree also deletes the branch by default.
         """
     )
     var reuseExistingBranch = false
@@ -99,8 +99,7 @@ extension RepoCommand {
       if let upstream, upstream.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         throw ValidationError("--upstream requires a branch name; use --no-upstream to clear tracking.")
       }
-      // A generated name never matches an existing branch.
-      if reuseExistingBranch, branch == nil {
+      if reuseExistingBranch, (branch ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         throw ValidationError("--reuse-existing-branch requires --branch.")
       }
     }

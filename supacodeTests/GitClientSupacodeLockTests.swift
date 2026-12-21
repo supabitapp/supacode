@@ -67,6 +67,22 @@ struct GitClientSupacodeLockTests {
     #expect(reason.trimmingCharacters(in: .whitespacesAndNewlines) == "user-set")
   }
 
+  @Test func switchingToAnExistingCheckoutPreservesItsLock() async throws {
+    let fixture = try await GitWorktreeFixture()
+    defer { fixture.cleanup() }
+    try await fixture.addLinkedWorktree(named: "existing")
+    let lockFile = fixture.adminDirectory(for: "existing").appending(path: "locked")
+    try "user-set".write(to: lockFile, atomically: true, encoding: .utf8)
+
+    for try await _ in GitClient().createWorktreeStream(
+      named: "existing", in: fixture.workURL, baseDirectory: fixture.containerURL,
+      copyFiles: (ignored: false, untracked: false), baseRef: "refs/heads/existing",
+      directoryOverride: fixture.containerURL.appending(path: "requested")
+    ) {}
+
+    #expect(try String(contentsOf: lockFile, encoding: .utf8) == "user-set")
+  }
+
   @Test func reconcileDoesNotLockBrokenGitdirWorktree() async throws {
     let fixture = try await GitWorktreeFixture()
     defer { fixture.cleanup() }

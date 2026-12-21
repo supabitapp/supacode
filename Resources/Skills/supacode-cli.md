@@ -79,9 +79,9 @@ the sandbox, not Supacode. Re-run the command with escalated permissions
 - A new worktree's first tab may already be running an agent started by the
   repository's setup script. For a separate shell, capture the new tab's ID
   with `TAB_ID=$(supacode tab new -w "$WT")`.
-- `worktree delete` also deletes the local branch by default. If the branch
-  must survive, only delete the worktree if “Delete local branch with worktree”
-  is off in Settings → Worktrees.
+- `worktree delete` also deletes the local branch by default, even if you reused it.
+  To keep the branch, turn off "Delete local branch with worktree" in
+  Settings → Worktrees before deleting the worktree.
 - If a worktree ID isn't found, check `supacode worktree list` before retrying.
   A missing directory can still have a worktree entry and running terminals.
 - Remove repositories in the app. The CLI can open and list repositories
@@ -185,7 +185,7 @@ supacode surface list …    # Deprecated: use `supacode tab list`.
 ```
 supacode repo list                                                     # List repository IDs.
 supacode repo open <path>                                              # Open repository.
-supacode repo worktree-new [-r <id>] [--branch <name>] [--base <ref>] [--upstream <ref> | --no-upstream] [--fetch] [--name <folder>] [--location <dir>] [--pin] [--reuse-existing-branch] [--background]  # Create worktree (prints the new worktree ID to stdout; --upstream sets the new branch's tracking branch, --no-upstream clears it; --pin pins it as soon as creation starts, local repositories only; --reuse-existing-branch checks out an existing --branch that no worktree has, local repositories only).
+supacode repo worktree-new [-r <id>] [--branch <name>] [--base <ref>] [--upstream <ref> | --no-upstream] [--fetch] [--name <folder>] [--location <dir>] [--pin] [--reuse-existing-branch] [--background]  # Create worktree (prints the new worktree ID to stdout; --upstream sets the new branch's tracking branch, --no-upstream clears it; --pin pins it as soon as creation starts, local repositories only; --reuse-existing-branch requires an existing, unused local --branch in a local repository).
 ```
 
 ### Settings
@@ -251,7 +251,7 @@ action that would otherwise focus its target (`tab new`, `tab send`,
 | `--ratio` | - | - | The pane's share (0.1 to 0.9) of the nearest split along `--direction`'s axis for `pane resize`. Replaces `--amount`. |
 | `--id` | `-n` | random | UUID for a new tab. |
 | `--focused` | `-f` | - | Print only the focused item in `list` commands. |
-| `--reuse-existing-branch` | - | - | For `repo worktree-new`: check out `--branch` if it exists and no worktree has it, instead of refusing the name. `--base`, `--fetch`, and `--upstream` apply only when the branch is created. |
+| `--reuse-existing-branch` | - | - | For `repo worktree-new`, `--branch` must name an existing local branch that no worktree has checked out. Local repositories only. Reuse keeps the current commit and tracking and ignores `--base`, `--fetch`, `--upstream` and `--no-upstream`. Deleting the worktree also deletes the branch by default. |
 | `--background` | - | - | Do not move the selection or focus; see Background Mode. |
 | `--surface` | `-s` | `$SUPACODE_SURFACE_ID` | Deprecated. Surface UUID for the deprecated `surface` commands. |
 | `--timeout` | - | app default | Seconds to wait for the app's response; `0` waits indefinitely. |

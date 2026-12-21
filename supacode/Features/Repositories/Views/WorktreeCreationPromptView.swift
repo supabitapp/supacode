@@ -18,14 +18,14 @@ struct WorktreeCreationPromptView: View {
         if store.canReuseExistingBranch {
           Toggle(isOn: $store.reuseExistingBranch) {
             Text("Reuse existing branch")
-            Text("Checks out the branch as it is. Base ref, fetch, and upstream don't apply.")
+            Text("Keeps the current commit and upstream. By default, deleting the worktree also deletes this branch.")
           }
         }
       } header: {
         // `NavigationStack` with title and subtitle is bugged inside
         // sheets in macOS 26.*, and this is a nice enough fallback.
         Text("New Worktree")
-        Text("Create a branch in `\(store.repositoryName)`.")
+        Text("Create a worktree in `\(store.repositoryName)`.")
       } footer: {
         WorktreeCreationFooter(store: store)
       }

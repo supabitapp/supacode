@@ -166,7 +166,8 @@ struct CLIReferenceView: View {
         + "[--reuse-existing-branch]",
       description:
         "Create a worktree. Prints the new worktree ID to stdout. "
-        + "--reuse-existing-branch checks out an existing, unused --branch instead of refusing it."
+        + "--reuse-existing-branch requires an existing local branch that no worktree has checked out. "
+        + "Deleting the worktree also deletes the branch by default."
     ),
   ]
 

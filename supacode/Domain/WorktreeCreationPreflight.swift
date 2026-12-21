@@ -60,8 +60,7 @@ nonisolated enum WorktreeCreationPreflight {
   enum Rejection: Error, Equatable, Sendable {
     case nameTaken
     case branchCheckedOut(worktreePath: String)
-    /// A reuse found the branch created or deleted between its two checks.
-    case branchChanged
+    case branchNotFound(String)
     case namespaceConflict(branch: String)
     case folderOccupied(URL)
     case insideWorktree(URL, worktreeName: String)
@@ -70,7 +69,7 @@ nonisolated enum WorktreeCreationPreflight {
       switch self {
       case .nameTaken: "Branch name already exists"
       case .branchCheckedOut: "Branch already checked out"
-      case .branchChanged: "Branch changed during creation"
+      case .branchNotFound: "Local branch not found"
       case .namespaceConflict: "Branch name conflicts with an existing branch"
       case .folderOccupied: "Worktree folder already exists"
       case .insideWorktree: "Worktree folder is inside another worktree"
@@ -84,8 +83,8 @@ nonisolated enum WorktreeCreationPreflight {
       case .branchCheckedOut(let worktreePath):
         "It's checked out at '\(worktreePath)', and git allows one checkout per branch. "
           + "Open that worktree, or choose a different branch name."
-      case .branchChanged:
-        "The branch was created or deleted while the worktree was being prepared. Try again."
+      case .branchNotFound(let name):
+        "No local branch named '\(name)' exists. Choose an existing local branch."
       case .namespaceConflict(let branch):
         "Git can't create this branch while '\(branch)' exists, since one would have to be "
           + "a folder of the other. Choose a different branch name."
@@ -99,16 +98,17 @@ nonisolated enum WorktreeCreationPreflight {
   }
 
   /// Clears `branchName` for `wt` at `targetDirectory`, yielding the only target a failure may reap.
-  /// `existingBranch` is classified only when the caller opted to reuse an existing branch: a
-  /// `.reusable` one may keep its name, a `.checkedOut` one is refused, and `.absent` creates it.
   static func claim(
     branchName: String,
     targetDirectory: URL,
     targetState: WorktreeTargetState,
     takenNames: TakenNames,
     worktrees: [Worktree],
-    existingBranch: GitBranchAvailability = .absent
+    existingBranch: GitBranchAvailability? = nil
   ) -> Result<WorktreeCreationCleanupTarget, Rejection> {
+    if existingBranch == .absent {
+      return .failure(.branchNotFound(branchName))
+    }
     if case .checkedOut(let worktreePath) = existingBranch {
       return .failure(.branchCheckedOut(worktreePath: worktreePath))
     }

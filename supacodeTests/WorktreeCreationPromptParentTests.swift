@@ -38,7 +38,7 @@ struct WorktreeCreationPromptParentTests {
       defaultBranch: "main",
       remoteNames: [],
       branchMenu: nil,
-      branchName: "",
+      branchName: "feature/x",
       selectedBaseRef: nil,
       fetchOrigin: false,
       defaultWorktreeBaseDirectory: "/tmp/create-wt-repo/.worktrees",
@@ -350,16 +350,33 @@ struct WorktreeCreationPromptParentTests {
     }
   }
 
-  @Test func checkedOutDuplicateNamesItsWorktreeWithoutOfferingReuse() async {
-    // The branch was checked out elsewhere after the user opted into reusing it.
+  @Test func editingBranchDuringValidationDiscardsThePreviousResult() async {
+    var state = makeStateWithPrompt(pendingFor: ["feature/x": .init(title: "Old", color: .blue)])
+    state.worktreeCreationPrompt?.isValidating = true
+    let store = makeStore(initialState: state)
+    await store.send(.worktreeCreationPrompt(.presented(.set(\.branchName, "feature/y"))))
+    await store.send(
+      .promptedWorktreeCreationChecked(
+        repositoryID: repoID, branchName: "feature/x", baseRef: nil, fetchOrigin: false,
+        placement: WorktreePlacementOverride(), duplicateMessage: "Branch already exists.", canReuseBranch: true))
+
+    #expect(store.state.worktreeCreationPrompt?.branchName == "feature/y")
+    #expect(store.state.worktreeCreationPrompt?.isValidating == false)
+    #expect(store.state.worktreeCreationPrompt?.validationMessage == nil)
+    #expect(store.state.worktreeCreationPrompt?.canReuseExistingBranch == false)
+    #expect(store.state.pendingCreationCustomizations[repoID] == nil)
+  }
+
+  @Test(arguments: [GitBranchAvailability.checkedOut("/tmp/elsewhere/feature-x"), .absent])
+  func resubmittingAnUnavailableBranchWithdrawsReuse(_ availability: GitBranchAvailability) async {
     var state = makeStateWithPrompt()
     state.worktreeCreationPrompt?.canReuseExistingBranch = true
     state.worktreeCreationPrompt?.reuseExistingBranch = true
     let store = TestStore(initialState: state) {
       RepositoriesFeature()
     } withDependencies: {
-      $0.gitClient.localBranchNames = { _ in ["feature/x"] }
-      $0.gitClient.branchAvailability = { _, _ in .checkedOut("/tmp/elsewhere/feature-x") }
+      $0.gitClient.localBranchNames = { _ in availability == .absent ? [] : ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in availability }
     }
     store.exhaustivity = .off
 
@@ -375,7 +392,10 @@ struct WorktreeCreationPromptParentTests {
     )
     await store.receive(\.promptedWorktreeCreationChecked) {
       $0.worktreeCreationPrompt?.isValidating = false
-      $0.worktreeCreationPrompt?.validationMessage = "Branch is already checked out at '/tmp/elsewhere/feature-x'."
+      $0.worktreeCreationPrompt?.validationMessage =
+        availability == .absent
+        ? "No local branch named 'feature/x' exists. Choose an existing local branch."
+        : "Branch is already checked out at '/tmp/elsewhere/feature-x'."
       $0.worktreeCreationPrompt?.canReuseExistingBranch = false
       $0.worktreeCreationPrompt?.reuseExistingBranch = false
     }
@@ -427,6 +447,8 @@ struct WorktreeCreationPromptParentTests {
     var state = makeStateWithPrompt(
       pendingFor: ["feature/x": .init(title: "Stale", color: .blue)]
     )
+    state.worktreeCreationPrompt?.canReuseExistingBranch = true
+    state.worktreeCreationPrompt?.reuseExistingBranch = true
     // Add an existing worktree with the same name so the synchronous check trips.
     let existing = Worktree(
       id: WorktreeID("\(repoID)/feature-x"),
@@ -455,9 +477,12 @@ struct WorktreeCreationPromptParentTests {
         baseRef: nil,
         fetchOrigin: false,
         placement: WorktreePlacementOverride(name: nil, path: nil),
+        reuseExistingBranch: true
       )
     ) {
       $0.worktreeCreationPrompt?.isValidating = false
+      $0.worktreeCreationPrompt?.canReuseExistingBranch = false
+      $0.worktreeCreationPrompt?.reuseExistingBranch = false
       // Only an attached worktree's name is a branch, so only it names the checkout.
       $0.worktreeCreationPrompt?.validationMessage =
         isAttached

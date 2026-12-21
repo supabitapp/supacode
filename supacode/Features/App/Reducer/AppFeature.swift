@@ -2530,6 +2530,10 @@ struct AppFeature {
       }
       return .none
     }
+    if reuseExistingBranch, (branch ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      state.alert = scriptAlert(title: "Branch name required", message: "Enter the name of an existing local branch.")
+      return .none
+    }
     let pendingID: Worktree.ID?
     if responseFD != nil {
       state.commandAckGeneration += 1

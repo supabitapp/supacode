@@ -289,6 +289,9 @@ struct RepositoriesFeatureCreationDataLossTests {
     defer { sandbox.cleanup() }
     useSandboxBase(sandbox)
     let tip = try await makeUnusedBranch(in: sandbox)
+    try await Sandbox.git([
+      "-C", sandbox.repoURL.path(percentEncoded: false), "branch", "--set-upstream-to=main", "existing",
+    ])
     let store = makeStore(
       sandbox: sandbox,
       worktrees: [makeWorktree(at: sandbox.repoURL, branch: "main", sandbox: sandbox)]
@@ -310,6 +313,8 @@ struct RepositoriesFeatureCreationDataLossTests {
     #expect(head.trimmingCharacters(in: .whitespacesAndNewlines) == "existing")
     let commit = try await Sandbox.git(["-C", createdPath, "rev-parse", "HEAD"])
     #expect(commit.trimmingCharacters(in: .whitespacesAndNewlines) == tip)
+    let upstream = try await Sandbox.git(["-C", createdPath, "rev-parse", "--symbolic-full-name", "@{upstream}"])
+    #expect(upstream.trimmingCharacters(in: .whitespacesAndNewlines) == "refs/heads/main")
   }
 
   @Test(.dependencies) func cancelledReuseRemovesTheWorktreeButKeepsTheBranch() async throws {

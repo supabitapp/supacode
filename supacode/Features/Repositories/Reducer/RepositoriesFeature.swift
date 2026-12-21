@@ -2011,10 +2011,14 @@ struct RepositoriesFeature {
           return rejectWorktreeCreation(
             permit, pendingID: providedPendingID, message: "This repository is being removed.")
         }
-        // Remote repos create worktrees over ssh via `git worktree add`, then
-        // reload to re-list. This bypasses the local pending/stream flow below
-        // (so `pin` has no pending row to ride on and is ignored, and so is
-        // `reuseExistingBranch`), but honors the same name + base-ref choices.
+        if reuseExistingBranch, repository.host != nil || rejectedBranchName == nil {
+          if let rejectedBranchName {
+            state.dropPendingCustomization(repositoryID: repository.id, branchName: rejectedBranchName)
+          }
+          return rejectWorktreeCreation(
+            permit, pendingID: providedPendingID,
+            message: "To reuse a branch, specify an existing branch in a local repository.")
+        }
         if repository.host != nil {
           // Remote creations have no pending row to carry a customization, so
           // drain the parked entry instead of leaking it.
@@ -2214,10 +2218,11 @@ struct RepositoriesFeature {
             func claimTarget(
               for branch: String,
               takenNames: WorktreeCreationPreflight.TakenNames,
-              worktrees: [Worktree],
-              existingBranch: GitBranchAvailability = .absent
-            ) async -> Result<WorktreeCreationCleanupTarget, WorktreeCreationPreflight.Rejection> {
+              worktrees: [Worktree]
+            ) async throws -> Result<WorktreeCreationCleanupTarget, WorktreeCreationPreflight.Rejection> {
               let directory = targetDirectory(for: branch)
+              let existingBranch =
+                reuseExistingBranch ? try await gitClient.branchAvailability(branch, repository.rootURL) : nil
               return WorktreeCreationPreflight.claim(
                 branchName: branch,
                 targetDirectory: directory,
@@ -2226,10 +2231,6 @@ struct RepositoriesFeature {
                 worktrees: worktrees,
                 existingBranch: existingBranch
               )
-            }
-            func classifyBranch(named branch: String) async throws -> GitBranchAvailability {
-              guard reuseExistingBranch else { return .absent }
-              return try await gitClient.branchAvailability(branch, repository.rootURL)
             }
             func failPreflight(_ rejection: WorktreeCreationPreflight.Rejection) async {
               await send(
@@ -2243,9 +2244,7 @@ struct RepositoriesFeature {
                 )
               )
             }
-            let existingBranch = try await classifyBranch(named: name)
-            var claim = await claimTarget(
-              for: name, takenNames: takenNames, worktrees: knownWorktrees, existingBranch: existingBranch)
+            var claim = try await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
             // A random name that lands on a leftover folder just picks another one.
             let leafFollowsBranch = (placement?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if case .random = nameSource, leafFollowsBranch {
@@ -2257,7 +2256,7 @@ struct RepositoriesFeature {
                 guard let retryName = await MainActor.run(body: { WorktreeNameGenerator.nextName(excluding: excluded) })
                 else { break }
                 name = retryName
-                claim = await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
+                claim = try await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
               }
             }
             if case .failure(let rejection) = claim {
@@ -2265,11 +2264,10 @@ struct RepositoriesFeature {
               return
             }
             // A reused branch keeps its own tip and tracking, so base ref, fetch and upstream don't apply.
-            let reusesBranch = existingBranch == .reusable
-            let upstream: WorktreeUpstreamPreference = reusesBranch ? .automatic : upstream
+            let upstream: WorktreeUpstreamPreference = reuseExistingBranch ? .automatic : upstream
             // `wt sw` checks out a branch that has no worktree only when given an explicit `--path`.
             let worktreeDirectoryURL =
-              reusesBranch
+              reuseExistingBranch
               ? targetDirectory(for: name)
               : SupacodePaths.resolvedWorktreeDirectory(
                 defaultBaseDirectory: worktreeBaseDirectory,
@@ -2302,8 +2300,8 @@ struct RepositoriesFeature {
             )
             let resolvedBaseRef: String
             switch baseRefSource {
-            case _ where reusesBranch:
-              resolvedBaseRef = ""
+            case _ where reuseExistingBranch:
+              resolvedBaseRef = "refs/heads/\(name)"
             case .repositorySetting:
               if (selectedBaseRef ?? "").isEmpty {
                 resolvedBaseRef = await gitClient.automaticWorktreeBaseRef(repository.rootURL) ?? ""
@@ -2317,8 +2315,8 @@ struct RepositoriesFeature {
                 resolvedBaseRef = await gitClient.automaticWorktreeBaseRef(repository.rootURL) ?? ""
               }
             }
-            progress.baseRef = reusesBranch ? name : resolvedBaseRef
-            if fetchOrigin, !reusesBranch {
+            progress.baseRef = reuseExistingBranch ? name : resolvedBaseRef
+            if fetchOrigin, !reuseExistingBranch {
               let remotes: [String]
               do {
                 remotes = try await gitClient.remoteNames(repository.rootURL)
@@ -2395,8 +2393,7 @@ struct RepositoriesFeature {
               (copyIgnored || copyUntracked)
               ? await gitClient.resolveSupaignore(
                 repository.rootURL,
-                // A reused branch's committed supaignore, not the base ref's.
-                reusesBranch ? name : resolvedBaseRef,
+                resolvedBaseRef,
                 SupacodePaths.configBaseDirectory
                   .appending(path: SupaignoreMerge.fileName, directoryHint: .notDirectory),
                 worktreeBaseDirectory
@@ -2473,25 +2470,20 @@ struct RepositoriesFeature {
                 "Re-check nesting uses a stale worktree list for \(repository.name): \(error.localizedDescription)")
               currentWorktrees = knownWorktrees
             }
-            let currentExistingBranch = try await classifyBranch(named: name)
-            let recheck = await claimTarget(
+            let recheck = try await claimTarget(
               for: name,
               takenNames: WorktreeCreationPreflight.TakenNames(
                 branches: currentBranchNames, worktrees: worktreeNames, inFlight: inFlightNames),
-              worktrees: currentWorktrees,
-              existingBranch: currentExistingBranch)
+              worktrees: currentWorktrees)
             switch recheck {
             case .failure(let rejection):
               await failPreflight(rejection)
               return
-            // The branch was created or deleted since the first check, so the base ref, fetch and
-            // folder chosen above no longer fit it.
-            case .success(let target) where target.reusesBranch != reusesBranch:
-              await failPreflight(.branchChanged)
-              return
             case .success(var target):
-              let baseRevision = resolvedBaseRef.isEmpty ? "HEAD" : resolvedBaseRef
-              target.baseCommit = await gitClient.resolveCommit(baseRevision, repository.rootURL)
+              if !reuseExistingBranch {
+                let baseRevision = resolvedBaseRef.isEmpty ? "HEAD" : resolvedBaseRef
+                target.baseCommit = await gitClient.resolveCommit(baseRevision, repository.rootURL)
+              }
               cleanupTarget = target
             }
             let stream = createWorktreeStream(
@@ -2523,6 +2515,18 @@ struct RepositoriesFeature {
                   )
                 }
               case .finished(let newWorktree):
+                let ownership: WorktreeCreationOwnership
+                if let cleanupTarget, cleanupTarget.startedWorktreeAdd,
+                  WorktreeCreationPreflight.isSameDirectory(newWorktree.workingDirectory, cleanupTarget.directory)
+                {
+                  ownership = .created(cleanupTarget)
+                } else if reuseExistingBranch {
+                  await failPreflight(
+                    .branchCheckedOut(worktreePath: newWorktree.workingDirectory.path(percentEncoded: false)))
+                  return
+                } else {
+                  ownership = .adopted
+                }
                 // Perform the supaignore-filtered copy now that `wt` created the
                 // worktree. A copy (or earlier plan) failure is non-fatal (the
                 // worktree exists), so it surfaces as an alert, never a failed
@@ -2565,15 +2569,6 @@ struct RepositoriesFeature {
                     )
                   )
                 }
-                // `wt` hands back an existing worktree without running `git worktree add`.
-                let ownership: WorktreeCreationOwnership =
-                  if let cleanupTarget, cleanupTarget.startedWorktreeAdd,
-                    WorktreeCreationPreflight.isSameDirectory(newWorktree.workingDirectory, cleanupTarget.directory)
-                  {
-                    .created(cleanupTarget)
-                  } else {
-                    .adopted
-                  }
                 await send(
                   .createRandomWorktreeSucceeded(
                     newWorktree,
@@ -4535,6 +4530,8 @@ struct RepositoriesFeature {
         let normalizedBranchName = branchName.lowercased()
         if let existing = repository.worktrees.first(where: { $0.name.lowercased() == normalizedBranchName }) {
           state.worktreeCreationPrompt?.isValidating = false
+          state.worktreeCreationPrompt?.canReuseExistingBranch = false
+          state.worktreeCreationPrompt?.reuseExistingBranch = false
           // An attached worktree is named after its branch, so say where it's checked out, which is
           // why no reuse is offered. A detached one is named after its folder.
           state.worktreeCreationPrompt?.validationMessage =
@@ -4554,7 +4551,7 @@ struct RepositoriesFeature {
           let localBranchNames = (try? await gitClient.localBranchNames(rootURL)) ?? []
           var duplicateMessage: String?
           var canReuseBranch = false
-          if localBranchNames.contains(normalizedBranchName) {
+          if reuseExistingBranch || localBranchNames.contains(normalizedBranchName) {
             // A failed probe, a case-only match, or a remote repo stays a plain duplicate.
             let availability: GitBranchAvailability =
               isLocal ? (try? await gitClient.branchAvailability(branchName, rootURL)) ?? .absent : .absent
@@ -4566,7 +4563,10 @@ struct RepositoriesFeature {
             case .checkedOut(let worktreePath):
               duplicateMessage = "Branch is already checked out at '\(worktreePath)'."
             case .absent:
-              duplicateMessage = "Branch name already exists."
+              duplicateMessage =
+                reuseExistingBranch
+                ? WorktreeCreationPreflight.Rejection.branchNotFound(branchName).message
+                : "Branch name already exists."
             }
           }
           await send(
@@ -4602,6 +4602,10 @@ struct RepositoriesFeature {
           return .none
         }
         state.worktreeCreationPrompt?.isValidating = false
+        guard prompt.branchName.trimmingCharacters(in: .whitespacesAndNewlines) == branchName else {
+          state.dropPendingCustomization(repositoryID: repositoryID, branchName: branchName)
+          return .none
+        }
         if let duplicateMessage {
           state.worktreeCreationPrompt?.validationMessage = duplicateMessage
           state.worktreeCreationPrompt?.canReuseExistingBranch = canReuseBranch
