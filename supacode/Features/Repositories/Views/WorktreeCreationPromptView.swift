@@ -290,19 +290,33 @@ private struct WorktreeBrowseMenu<Content: View>: NSViewRepresentable {
   let title: String
   @ViewBuilder let content: Content
 
-  func makeNSView(context: Context) -> NSPopUpButton {
-    let button = NSPopUpButton(title: title, pullDownMenu: NSMenu())
+  func makeNSView(context: Context) -> BrowseButton {
+    let button = BrowseButton(title: title, pullDownMenu: NSMenu())
     button.isBordered = false
     button.lineBreakMode = .byTruncatingMiddle
     button.setContentHuggingPriority(.required, for: .horizontal)
     button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    NotificationCenter.default.addObserver(
+      button, selector: #selector(BrowseButton.prepareMenu(_:)), name: NSPopUpButton.willPopUpNotification,
+      object: button
+    )
     return button
   }
 
-  func updateNSView(_ button: NSPopUpButton, context: Context) {
+  func updateNSView(_ button: BrowseButton, context: Context) {
     button.title = title
     button.isEnabled = context.environment.isEnabled
-    button.menu = NSHostingMenu(rootView: pullDownItems)
+    button.makeMenu = { NSHostingMenu(rootView: pullDownItems) }
+  }
+
+  final class BrowseButton: NSPopUpButton {
+    var makeMenu: (() -> NSMenu)?
+
+    nonisolated deinit {}
+
+    @objc func prepareMenu(_ notification: Notification) {
+      menu = makeMenu?()
+    }
   }
 
   @ViewBuilder private var pullDownItems: some View {
