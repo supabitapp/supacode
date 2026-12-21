@@ -259,7 +259,6 @@ struct RepositoriesFeatureCreationDataLossTests {
     #expect(try await !branchExists("feature", in: sandbox))
   }
 
-  /// An `existing` branch one commit ahead of `main`, with no worktree; returns its tip.
   private func makeUnusedBranch(in sandbox: Sandbox) async throws -> String {
     let repoPath = sandbox.repoURL.path(percentEncoded: false)
     try await Sandbox.git(["-C", repoPath, "switch", "-c", "existing"])
@@ -344,7 +343,6 @@ struct RepositoriesFeatureCreationDataLossTests {
     defer { sandbox.cleanup() }
     useSandboxBase(sandbox)
     let tip = try await makeUnusedBranch(in: sandbox)
-    // A failing post-checkout hook leaves git's worktree registered while `wt` exits non-zero.
     let hook = sandbox.repoURL.appending(path: ".git/hooks/post-checkout")
     try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
     try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
@@ -364,8 +362,6 @@ struct RepositoriesFeatureCreationDataLossTests {
     #expect(branchTip.trimmingCharacters(in: .whitespacesAndNewlines) == tip)
   }
 
-  /// Through the live shell, which trims the output: an unused branch's line ends in its empty
-  /// worktree path and must still read as reusable.
   @Test func branchAvailabilityClassifiesRealBranches() async throws {
     let sandbox = try await Sandbox()
     defer { sandbox.cleanup() }
@@ -384,6 +380,22 @@ struct RepositoriesFeatureCreationDataLossTests {
       return
     }
     #expect(path.hasSuffix("/busy"))
+    #expect(
+      try await client.branchAvailability("main", for: sandbox.repoURL)
+        == .checkedOut(
+          sandbox.repoURL.resolvingSymlinksInPath().path(percentEncoded: false)))
+
+    let bare = sandbox.root.appending(path: "bare.git")
+    try await Sandbox.git(["clone", "--bare", repoPath, bare.path(percentEncoded: false)])
+    #expect(try await client.branchAvailability("main", for: bare) == .reusable)
+    let linked = sandbox.root.appending(path: "linked")
+    try await Sandbox.git([
+      "-C", bare.path(percentEncoded: false), "worktree", "add", linked.path(percentEncoded: false), "main",
+    ])
+    #expect(
+      try await client.branchAvailability("main", for: bare)
+        == .checkedOut(
+          linked.resolvingSymlinksInPath().path(percentEncoded: false)))
   }
 
   @Test func localBranchNamesKeepsBranchShadowedByTag() async throws {

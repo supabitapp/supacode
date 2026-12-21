@@ -450,7 +450,6 @@ struct RepositoriesFeature {
       upstream: WorktreeUpstreamPreference = .automatic,
       fetchOrigin: Bool,
       placement: WorktreePlacementOverride? = nil,
-      /// Opt-in to checking out an existing, unused branch instead of refusing its name.
       reuseExistingBranch: Bool = false,
       pendingID: Worktree.ID? = nil,
       background: Bool = false,
@@ -489,7 +488,6 @@ struct RepositoriesFeature {
       placement: WorktreePlacementOverride,
       reuseExistingBranch: Bool = false,
       duplicateMessage: String?,
-      /// The duplicate is a local branch no worktree has checked out, so the prompt offers reuse.
       canReuseBranch: Bool = false
     )
     case pendingWorktreeProgressUpdated(id: Worktree.ID, progress: WorktreeCreationProgress)
@@ -2263,9 +2261,10 @@ struct RepositoriesFeature {
               await failPreflight(rejection)
               return
             }
-            // A reused branch keeps its own tip and tracking, so base ref, fetch and upstream don't apply.
+            let baseRefSource: WorktreeCreationBaseRefSource =
+              reuseExistingBranch ? .explicit("refs/heads/\(name)") : baseRefSource
             let upstream: WorktreeUpstreamPreference = reuseExistingBranch ? .automatic : upstream
-            // `wt sw` checks out a branch that has no worktree only when given an explicit `--path`.
+            let fetchOrigin = fetchOrigin && !reuseExistingBranch
             let worktreeDirectoryURL =
               reuseExistingBranch
               ? targetDirectory(for: name)
@@ -2300,8 +2299,6 @@ struct RepositoriesFeature {
             )
             let resolvedBaseRef: String
             switch baseRefSource {
-            case _ where reuseExistingBranch:
-              resolvedBaseRef = "refs/heads/\(name)"
             case .repositorySetting:
               if (selectedBaseRef ?? "").isEmpty {
                 resolvedBaseRef = await gitClient.automaticWorktreeBaseRef(repository.rootURL) ?? ""
@@ -2316,7 +2313,7 @@ struct RepositoriesFeature {
               }
             }
             progress.baseRef = reuseExistingBranch ? name : resolvedBaseRef
-            if fetchOrigin, !reuseExistingBranch {
+            if fetchOrigin {
               let remotes: [String]
               do {
                 remotes = try await gitClient.remoteNames(repository.rootURL)
@@ -4532,8 +4529,6 @@ struct RepositoriesFeature {
           state.worktreeCreationPrompt?.isValidating = false
           state.worktreeCreationPrompt?.canReuseExistingBranch = false
           state.worktreeCreationPrompt?.reuseExistingBranch = false
-          // An attached worktree is named after its branch, so say where it's checked out, which is
-          // why no reuse is offered. A detached one is named after its folder.
           state.worktreeCreationPrompt?.validationMessage =
             existing.isAttached
             ? "Branch is already checked out at '\(existing.workingDirectory.path(percentEncoded: false))'."
@@ -4545,14 +4540,12 @@ struct RepositoriesFeature {
         }
         let gitClient = gitClient(for: repository)
         let rootURL = repository.rootURL
-        // Remote creations run `git worktree add -b` over ssh, so reuse is local-only.
         let isLocal = repository.host == nil
         return .run { send in
           let localBranchNames = (try? await gitClient.localBranchNames(rootURL)) ?? []
           var duplicateMessage: String?
           var canReuseBranch = false
           if reuseExistingBranch || localBranchNames.contains(normalizedBranchName) {
-            // A failed probe, a case-only match, or a remote repo stays a plain duplicate.
             let availability: GitBranchAvailability =
               isLocal ? (try? await gitClient.branchAvailability(branchName, rootURL)) ?? .absent : .absent
             switch availability {
@@ -4609,10 +4602,7 @@ struct RepositoriesFeature {
         if let duplicateMessage {
           state.worktreeCreationPrompt?.validationMessage = duplicateMessage
           state.worktreeCreationPrompt?.canReuseExistingBranch = canReuseBranch
-          // A reuse that can go ahead sets no message, so the toggle restarts off with the offer.
           state.worktreeCreationPrompt?.reuseExistingBranch = false
-          // Async-validation duplicate rejection. Same drop reasoning as the sync path; a reuse
-          // resubmit goes through `submit`, which parks the prompt's title and color again.
           state.dropPendingCustomization(repositoryID: repositoryID, branchName: branchName)
           return .none
         }

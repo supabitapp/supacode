@@ -127,7 +127,6 @@ struct WorktreeCreationPreflightTests {
           WorktreeCreationCleanupTarget(
             branchName: "feature", directory: target, directoryPreexisted: false, reusesBranch: true)))
     #expect(claim(.checkedOut("/tmp/wt/feature")) == .failure(.branchCheckedOut(worktreePath: "/tmp/wt/feature")))
-    // A reuse still yields to an in-flight creation of the name and to the folder checks.
     #expect(claim(.reusable, names: .init(branches: ["feature"], inFlight: ["feature"])) == .failure(.nameTaken))
     #expect(claim(.reusable, state: .occupied) == .failure(.folderOccupied(target)))
   }

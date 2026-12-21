@@ -2914,7 +2914,6 @@ struct AppFeatureDeeplinkTests {
       $0.uuid = .incrementing
       $0.gitClient.localBranchNames = { _ in ["feature-x"] }
       $0.gitClient.isValidBranchName = { _, _ in true }
-      // Only an opted-in creation classifies the branch; refusing it ends the creation early.
       $0.gitClient.branchAvailability = { branch, _ in
         classifiedBranch.setValue(branch)
         return .checkedOut("/tmp/elsewhere/feature-x")

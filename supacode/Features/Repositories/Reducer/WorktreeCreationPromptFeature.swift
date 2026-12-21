@@ -37,9 +37,7 @@ struct WorktreeCreationPromptFeature {
     var showAppearanceOptions: Bool = false
     var validationMessage: String?
     var isValidating = false
-    /// Validation found the submitted branch exists and no worktree has it checked out.
     var canReuseExistingBranch = false
-    /// The user opted to check out that branch instead of creating one.
     var reuseExistingBranch = false
     /// Optional sidebar customization captured by the new Title / Color
     /// section; transferred to `PendingWorktree.customization` on submit.
@@ -113,7 +111,6 @@ struct WorktreeCreationPromptFeature {
       return GitReferenceQueries.localBranchName(fromRemoteRef: ref, remoteNames: remoteNames) == nil
     }
 
-    /// A reused branch has nothing to fetch, just like a local base ref.
     var isFetchOriginDisabled: Bool {
       isSelectedBaseRefLocal || reuseExistingBranch
     }
@@ -151,7 +148,6 @@ struct WorktreeCreationPromptFeature {
     Reduce { state, action in
       switch action {
       case .binding(\.branchName):
-        // The reuse offer was for the submitted name, not whatever the field holds now.
         state.validationMessage = nil
         state.canReuseExistingBranch = false
         state.reuseExistingBranch = false

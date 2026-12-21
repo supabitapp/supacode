@@ -14,7 +14,6 @@ struct GitClientBranchAvailabilityTests {
   }
 
   @Test func matchesOnlyTheExactRef() {
-    // `refs/heads/feature` as a pattern also lists the refs nested under it.
     #expect(GitClient.parseBranchAvailability("refs/heads/feature/x:", branch: "feature") == .absent)
     #expect(GitClient.parseBranchAvailability("refs/heads/Feature:", branch: "feature") == .absent)
   }

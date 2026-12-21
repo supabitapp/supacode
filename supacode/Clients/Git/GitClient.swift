@@ -502,7 +502,6 @@ struct GitClient {
     return names
   }
 
-  /// Classifies `branch` in one call: `%(worktreepath)` is empty unless a worktree has it checked out.
   nonisolated func branchAvailability(_ branch: String, for repoRoot: URL) async throws -> GitBranchAvailability {
     let output = try await runGit(
       operation: .branchAvailability,
@@ -510,16 +509,20 @@ struct GitClient {
         "-C",
         repoRoot.path(percentEncoded: false),
         "for-each-ref",
-        // `:` can't appear in a ref, and unlike a tab it survives `ShellClient` trimming the
-        // output, which would strip the separator off a line whose worktree path is empty.
         "--format=%(refname):%(worktreepath)",
         "refs/heads/\(branch)",
       ]
     )
-    return Self.parseBranchAvailability(output, branch: branch)
+    let availability = Self.parseBranchAvailability(output, branch: branch)
+    guard case .checkedOut(let path) = availability,
+      WorktreeCreationPreflight.isSameDirectory(URL(filePath: path), repoRoot),
+      try await isBareRepository(for: repoRoot)
+    else { return availability }
+    let checkouts = try await gitWorktrees(for: repoRoot)
+    guard let checkout = checkouts.first(where: { $0.isAttached && $0.name == branch }) else { return .reusable }
+    return .checkedOut(checkout.workingDirectory.path(percentEncoded: false))
   }
 
-  /// Matches the exact, case-sensitive ref, since the pattern also lists `refs/heads/<branch>/…`.
   nonisolated static func parseBranchAvailability(_ output: String, branch: String) -> GitBranchAvailability {
     let prefix = "refs/heads/\(branch):"
     for line in output.split(whereSeparator: \.isNewline) where line.hasPrefix(prefix) {

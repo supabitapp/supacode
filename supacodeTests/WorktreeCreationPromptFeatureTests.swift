@@ -402,7 +402,6 @@ struct WorktreeCreationPromptFeatureTests {
       WorktreeCreationPromptFeature()
     }
 
-    // Toggling reuse keeps the offer and disables fetch along with the base and upstream pickers.
     await store.send(.set(\.reuseExistingBranch, true)) {
       $0.reuseExistingBranch = true
       $0.validationMessage = nil
@@ -414,7 +413,6 @@ struct WorktreeCreationPromptFeatureTests {
         .submit(
           repositoryID: "/tmp/repo/",
           branchName: "feature/existing",
-          // The creation ignores both for a reused branch.
           baseRef: "origin/dev",
           upstream: .branch("origin/feature"),
           fetchOrigin: false,

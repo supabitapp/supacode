@@ -19,7 +19,6 @@ enum Deeplink: Equatable, Sendable {
     worktreePath: String?,
     background: Bool = false,
     pin: Bool = false,
-    /// Check out `branch` if it exists unused, instead of refusing the name.
     reuseExistingBranch: Bool = false
   )
   case settings(section: DeeplinkSettingsSection?)

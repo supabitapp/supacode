@@ -8,13 +8,9 @@ nonisolated enum WorktreeTargetState: Equatable, Sendable {
   case occupied
 }
 
-/// How a requested branch name stands against the repository's local branches.
 nonisolated enum GitBranchAvailability: Equatable, Sendable {
   case absent
-  /// The branch exists and no worktree has it checked out.
   case reusable
-  /// Checked out in the worktree at this path. Git allows one checkout per branch, and `wt sw`
-  /// would hand that worktree back instead of failing.
   case checkedOut(String)
 }
 
@@ -26,12 +22,9 @@ nonisolated struct WorktreeCreationCleanupTarget: Equatable, Sendable {
   let directoryPreexisted: Bool
   /// The commit `wt` branches from; a leftover branch must still point there to be deleted.
   var baseCommit: String?
-  /// Git started `worktree add` for this branch; nothing is reaped without it.
   var startedWorktreeAdd = false
-  /// The branch predates this creation, so a reap removes only the worktree, never the branch.
   var reusesBranch = false
 
-  /// Whether `line` is git's `worktree add` announcement for this branch (stderr, `LC_ALL=C`).
   func isWorktreeAddAnnouncement(_ line: String) -> Bool {
     let announcement = reusesBranch ? "checking out '\(branchName)'" : "new branch '\(branchName)'"
     return line.trimmingCharacters(in: .whitespacesAndNewlines) == "Preparing worktree (\(announcement))"
@@ -49,11 +42,9 @@ nonisolated enum WorktreeCreationOwnership: Equatable, Sendable {
 nonisolated enum WorktreeCreationPreflight {
   /// Names a new branch can't take, in any case.
   struct TakenNames: Equatable, Sendable {
-    /// Existing branches, which also reserve their ref namespace.
     var branches: Set<String>
     /// Worktree display names (a detached worktree's folder leaf), matched exactly.
     var worktrees: Set<String> = []
-    /// In-flight creations, which reserve their name and namespace even for a reuse.
     var inFlight: Set<String> = []
   }
 

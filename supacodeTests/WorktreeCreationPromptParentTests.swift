@@ -344,8 +344,6 @@ struct WorktreeCreationPromptParentTests {
       $0.worktreeCreationPrompt?.validationMessage =
         "Branch already exists. Turn on Reuse existing branch to check it out."
       $0.worktreeCreationPrompt?.canReuseExistingBranch = true
-      // A user who renames instead of reusing must not leave it for a later `feature/x`; the
-      // reuse resubmit parks it again from the prompt.
       $0.pendingCreationCustomizations.removeValue(forKey: self.repoID)
     }
   }
@@ -408,7 +406,6 @@ struct WorktreeCreationPromptParentTests {
       $0.uuid = .incrementing
       $0.gitClient.localBranchNames = { _ in ["feature/x"] }
       $0.gitClient.branchAvailability = { _, _ in .reusable }
-      // Stop the creation right after it starts; its git work is covered elsewhere.
       $0.gitClient.isValidBranchName = { _, _ in false }
     }
     store.exhaustivity = .off
@@ -483,7 +480,6 @@ struct WorktreeCreationPromptParentTests {
       $0.worktreeCreationPrompt?.isValidating = false
       $0.worktreeCreationPrompt?.canReuseExistingBranch = false
       $0.worktreeCreationPrompt?.reuseExistingBranch = false
-      // Only an attached worktree's name is a branch, so only it names the checkout.
       $0.worktreeCreationPrompt?.validationMessage =
         isAttached
         ? "Branch is already checked out at '\(existing.workingDirectory.path(percentEncoded: false))'."
