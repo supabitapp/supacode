@@ -52,7 +52,7 @@ supacode://worktree/<worktree_id>/script/<script_id>/run    # Run a specific scr
 supacode://worktree/<worktree_id>/script/<script_id>/stop   # Stop a specific script by UUID.
 supacode://worktree/<worktree_id>/archive     # Archive the worktree.
 supacode://worktree/<worktree_id>/unarchive   # Unarchive the worktree.
-supacode://worktree/<worktree_id>/delete      # Delete the worktree.
+supacode://worktree/<worktree_id>/delete      # Delete the worktree and, by default, its local branch.
 supacode://worktree/<worktree_id>/pin         # Pin the worktree.
 supacode://worktree/<worktree_id>/unpin       # Unpin the worktree.
 supacode://worktree/<worktree_id>/appearance?title=<title>&color=<value>
@@ -112,7 +112,7 @@ supacode://repo/<repo_id>/worktree/new?branch=<name>&base=<ref>&upstream=<ref>&f
 
 ```
 supacode://settings                           # Open settings.
-supacode://settings/<section>                 # general|notifications|worktrees|developer|shortcuts|scripts|updates|github.
+supacode://settings/<section>                 # general|notifications|worktrees|developer|shortcuts|scripts|updates|forges.
 supacode://settings/repo/<repo_id>            # Open repository settings.
 supacode://settings/repo/<repo_id>/scripts    # Open repository Scripts settings.
 ```
