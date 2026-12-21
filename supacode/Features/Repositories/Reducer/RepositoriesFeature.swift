@@ -450,6 +450,7 @@ struct RepositoriesFeature {
       upstream: WorktreeUpstreamPreference = .automatic,
       fetchOrigin: Bool,
       placement: WorktreePlacementOverride? = nil,
+      reuseExistingBranch: Bool = false,
       pendingID: Worktree.ID? = nil,
       background: Bool = false,
       pin: Bool = false,
@@ -475,7 +476,8 @@ struct RepositoriesFeature {
       baseRef: String?,
       upstream: WorktreeUpstreamPreference = .automatic,
       fetchOrigin: Bool,
-      placement: WorktreePlacementOverride
+      placement: WorktreePlacementOverride,
+      reuseExistingBranch: Bool = false
     )
     case promptedWorktreeCreationChecked(
       repositoryID: Repository.ID,
@@ -484,7 +486,9 @@ struct RepositoriesFeature {
       upstream: WorktreeUpstreamPreference = .automatic,
       fetchOrigin: Bool,
       placement: WorktreePlacementOverride,
-      duplicateMessage: String?
+      reuseExistingBranch: Bool = false,
+      duplicateMessage: String?,
+      canReuseBranch: Bool = false
     )
     case pendingWorktreeProgressUpdated(id: Worktree.ID, progress: WorktreeCreationProgress)
     case createRandomWorktreeSucceeded(
@@ -1924,6 +1928,7 @@ struct RepositoriesFeature {
         let upstream,
         let fetchOrigin,
         let placement,
+        let reuseExistingBranch,
         let providedPendingID,
         let background,
         let pin,
@@ -1945,6 +1950,7 @@ struct RepositoriesFeature {
                 .createWorktreeInRepository(
                   repositoryID: repositoryID, nameSource: nameSource, baseRefSource: baseRefSource,
                   upstream: upstream, fetchOrigin: fetchOrigin, placement: placement,
+                  reuseExistingBranch: reuseExistingBranch,
                   pendingID: providedPendingID, background: background, pin: pin,
                   licensePermit: permit
                 ))
@@ -2003,10 +2009,14 @@ struct RepositoriesFeature {
           return rejectWorktreeCreation(
             permit, pendingID: providedPendingID, message: "This repository is being removed.")
         }
-        // Remote repos create worktrees over ssh via `git worktree add`, then
-        // reload to re-list. This bypasses the local pending/stream flow below
-        // (so `pin` has no pending row to ride on and is ignored), but honors
-        // the same name + base-ref choices from the prompt.
+        if reuseExistingBranch, repository.host != nil || rejectedBranchName == nil {
+          if let rejectedBranchName {
+            state.dropPendingCustomization(repositoryID: repository.id, branchName: rejectedBranchName)
+          }
+          return rejectWorktreeCreation(
+            permit, pendingID: providedPendingID,
+            message: "To reuse a branch, specify an existing branch in a local repository.")
+        }
         if repository.host != nil {
           // Remote creations have no pending row to carry a customization, so
           // drain the parked entry instead of leaking it.
@@ -2102,8 +2112,8 @@ struct RepositoriesFeature {
             )
             let branchNames = try await gitClient.localBranchNames(repository.rootURL)
             let takenNames = WorktreeCreationPreflight.TakenNames(
-              branches: branchNames.union(inFlightNames), worktrees: worktreeNames)
-            let excludedRandomNames = takenNames.branches.union(takenNames.worktrees)
+              branches: branchNames, worktrees: worktreeNames, inFlight: inFlightNames)
+            let excludedRandomNames = takenNames.branches.union(takenNames.worktrees).union(takenNames.inFlight)
               .union(WorktreeCreationPreflight.namespaces(of: branchNames))
             var name: String
             switch nameSource {
@@ -2207,14 +2217,17 @@ struct RepositoriesFeature {
               for branch: String,
               takenNames: WorktreeCreationPreflight.TakenNames,
               worktrees: [Worktree]
-            ) async -> Result<WorktreeCreationCleanupTarget, WorktreeCreationPreflight.Rejection> {
+            ) async throws -> Result<WorktreeCreationCleanupTarget, WorktreeCreationPreflight.Rejection> {
               let directory = targetDirectory(for: branch)
+              let existingBranch =
+                reuseExistingBranch ? try await gitClient.branchAvailability(branch, repository.rootURL) : nil
               return WorktreeCreationPreflight.claim(
                 branchName: branch,
                 targetDirectory: directory,
                 targetState: await worktreeTargetState(directory),
                 takenNames: takenNames,
-                worktrees: worktrees
+                worktrees: worktrees,
+                existingBranch: existingBranch
               )
             }
             func failPreflight(_ rejection: WorktreeCreationPreflight.Rejection) async {
@@ -2229,7 +2242,7 @@ struct RepositoriesFeature {
                 )
               )
             }
-            var claim = await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
+            var claim = try await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
             // A random name that lands on a leftover folder just picks another one.
             let leafFollowsBranch = (placement?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if case .random = nameSource, leafFollowsBranch {
@@ -2241,20 +2254,27 @@ struct RepositoriesFeature {
                 guard let retryName = await MainActor.run(body: { WorktreeNameGenerator.nextName(excluding: excluded) })
                 else { break }
                 name = retryName
-                claim = await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
+                claim = try await claimTarget(for: name, takenNames: takenNames, worktrees: knownWorktrees)
               }
             }
             if case .failure(let rejection) = claim {
               await failPreflight(rejection)
               return
             }
-            let worktreeDirectoryURL = SupacodePaths.resolvedWorktreeDirectory(
-              defaultBaseDirectory: worktreeBaseDirectory,
-              repositoryRootURL: repository.rootURL,
-              nameOverride: placement?.name,
-              pathOverride: placement?.path,
-              branchName: name
-            )
+            let baseRefSource: WorktreeCreationBaseRefSource =
+              reuseExistingBranch ? .explicit("refs/heads/\(name)") : baseRefSource
+            let upstream: WorktreeUpstreamPreference = reuseExistingBranch ? .automatic : upstream
+            let fetchOrigin = fetchOrigin && !reuseExistingBranch
+            let worktreeDirectoryURL =
+              reuseExistingBranch
+              ? targetDirectory(for: name)
+              : SupacodePaths.resolvedWorktreeDirectory(
+                defaultBaseDirectory: worktreeBaseDirectory,
+                repositoryRootURL: repository.rootURL,
+                nameOverride: placement?.name,
+                pathOverride: placement?.path,
+                branchName: name
+              )
             if let permit {
               try await licenseClient.claimCreationResource(
                 permit, "\(repository.id.rawValue):\(name.lowercased())", targetDirectory(for: name))
@@ -2292,7 +2312,7 @@ struct RepositoriesFeature {
                 resolvedBaseRef = await gitClient.automaticWorktreeBaseRef(repository.rootURL) ?? ""
               }
             }
-            progress.baseRef = resolvedBaseRef
+            progress.baseRef = reuseExistingBranch ? name : resolvedBaseRef
             if fetchOrigin {
               let remotes: [String]
               do {
@@ -2447,18 +2467,20 @@ struct RepositoriesFeature {
                 "Re-check nesting uses a stale worktree list for \(repository.name): \(error.localizedDescription)")
               currentWorktrees = knownWorktrees
             }
-            let recheck = await claimTarget(
+            let recheck = try await claimTarget(
               for: name,
               takenNames: WorktreeCreationPreflight.TakenNames(
-                branches: currentBranchNames.union(inFlightNames), worktrees: worktreeNames),
+                branches: currentBranchNames, worktrees: worktreeNames, inFlight: inFlightNames),
               worktrees: currentWorktrees)
             switch recheck {
             case .failure(let rejection):
               await failPreflight(rejection)
               return
             case .success(var target):
-              let baseRevision = resolvedBaseRef.isEmpty ? "HEAD" : resolvedBaseRef
-              target.baseCommit = await gitClient.resolveCommit(baseRevision, repository.rootURL)
+              if !reuseExistingBranch {
+                let baseRevision = resolvedBaseRef.isEmpty ? "HEAD" : resolvedBaseRef
+                target.baseCommit = await gitClient.resolveCommit(baseRevision, repository.rootURL)
+              }
               cleanupTarget = target
             }
             let stream = createWorktreeStream(
@@ -2490,6 +2512,18 @@ struct RepositoriesFeature {
                   )
                 }
               case .finished(let newWorktree):
+                let ownership: WorktreeCreationOwnership
+                if let cleanupTarget, cleanupTarget.startedWorktreeAdd,
+                  WorktreeCreationPreflight.isSameDirectory(newWorktree.workingDirectory, cleanupTarget.directory)
+                {
+                  ownership = .created(cleanupTarget)
+                } else if reuseExistingBranch {
+                  await failPreflight(
+                    .branchCheckedOut(worktreePath: newWorktree.workingDirectory.path(percentEncoded: false)))
+                  return
+                } else {
+                  ownership = .adopted
+                }
                 // Perform the supaignore-filtered copy now that `wt` created the
                 // worktree. A copy (or earlier plan) failure is non-fatal (the
                 // worktree exists), so it surfaces as an alert, never a failed
@@ -2532,15 +2566,6 @@ struct RepositoriesFeature {
                     )
                   )
                 }
-                // `wt` hands back an existing worktree without running `git worktree add`.
-                let ownership: WorktreeCreationOwnership =
-                  if let cleanupTarget, cleanupTarget.startedWorktreeAdd,
-                    WorktreeCreationPreflight.isSameDirectory(newWorktree.workingDirectory, cleanupTarget.directory)
-                  {
-                    .created(cleanupTarget)
-                  } else {
-                    .adopted
-                  }
                 await send(
                   .createRandomWorktreeSucceeded(
                     newWorktree,
@@ -4450,7 +4475,8 @@ struct RepositoriesFeature {
               let fetchOrigin,
               let placement,
               let title,
-              let color
+              let color,
+              let reuseExistingBranch
             )
           )
         )
@@ -4471,7 +4497,8 @@ struct RepositoriesFeature {
             baseRef: baseRef,
             upstream: upstream,
             fetchOrigin: fetchOrigin,
-            placement: placement
+            placement: placement,
+            reuseExistingBranch: reuseExistingBranch
           )
         )
 
@@ -4481,7 +4508,8 @@ struct RepositoriesFeature {
         let baseRef,
         let upstream,
         let fetchOrigin,
-        let placement
+        let placement,
+        let reuseExistingBranch
       ):
         guard let repository = state.repositories[id: repositoryID] else {
           state.worktreeCreationPrompt = nil
@@ -4497,9 +4525,14 @@ struct RepositoriesFeature {
         state.worktreeCreationPrompt?.validationMessage = nil
         state.worktreeCreationPrompt?.isValidating = true
         let normalizedBranchName = branchName.lowercased()
-        if repository.worktrees.contains(where: { $0.name.lowercased() == normalizedBranchName }) {
+        if let existing = repository.worktrees.first(where: { $0.name.lowercased() == normalizedBranchName }) {
           state.worktreeCreationPrompt?.isValidating = false
-          state.worktreeCreationPrompt?.validationMessage = "Branch name already exists."
+          state.worktreeCreationPrompt?.canReuseExistingBranch = false
+          state.worktreeCreationPrompt?.reuseExistingBranch = false
+          state.worktreeCreationPrompt?.validationMessage =
+            existing.isAttached
+            ? "Branch is already checked out at '\(existing.workingDirectory.path(percentEncoded: false))'."
+            : "Branch name already exists."
           // Synchronous duplicate rejection. Drop the stashed customization so it can't be
           // re-applied if the user retries with a different branch name.
           state.dropPendingCustomization(repositoryID: repositoryID, branchName: branchName)
@@ -4507,12 +4540,30 @@ struct RepositoriesFeature {
         }
         let gitClient = gitClient(for: repository)
         let rootURL = repository.rootURL
+        let isLocal = repository.host == nil
         return .run { send in
           let localBranchNames = (try? await gitClient.localBranchNames(rootURL)) ?? []
-          let duplicateMessage =
-            localBranchNames.contains(normalizedBranchName)
-            ? "Branch name already exists."
-            : nil
+          var duplicateMessage: String?
+          var canReuseBranch = false
+          if reuseExistingBranch || localBranchNames.contains(normalizedBranchName) {
+            let availability: GitBranchAvailability? =
+              isLocal ? try? await gitClient.branchAvailability(branchName, rootURL) : .absent
+            switch availability {
+            case nil:
+              duplicateMessage = "Couldn’t check whether the branch is available. Try again."
+            case .reusable:
+              canReuseBranch = true
+              duplicateMessage =
+                reuseExistingBranch ? nil : "Branch already exists. Turn on Reuse existing branch to check it out."
+            case .checkedOut(let worktreePath):
+              duplicateMessage = "Branch is already checked out at '\(worktreePath)'."
+            case .absent:
+              duplicateMessage =
+                reuseExistingBranch
+                ? WorktreeCreationPreflight.Rejection.branchNotFound(branchName).message
+                : "Branch name already exists."
+            }
+          }
           await send(
             .promptedWorktreeCreationChecked(
               repositoryID: repositoryID,
@@ -4521,7 +4572,9 @@ struct RepositoriesFeature {
               upstream: upstream,
               fetchOrigin: fetchOrigin,
               placement: placement,
-              duplicateMessage: duplicateMessage
+              reuseExistingBranch: reuseExistingBranch,
+              duplicateMessage: duplicateMessage,
+              canReuseBranch: canReuseBranch
             )
           )
         }
@@ -4531,20 +4584,25 @@ struct RepositoriesFeature {
         let repositoryID,
         let branchName,
         let baseRef,
-        // The submitted snapshot is authoritative; a prompt mutation racing the
-        // duplicate check must not replace what the user submitted.
         let upstream,
         let fetchOrigin,
         let placement,
-        let duplicateMessage
+        let reuseExistingBranch,
+        let duplicateMessage,
+        let canReuseBranch
       ):
         guard let prompt = state.worktreeCreationPrompt, prompt.repositoryID == repositoryID else {
           return .none
         }
         state.worktreeCreationPrompt?.isValidating = false
+        guard prompt.branchName.trimmingCharacters(in: .whitespacesAndNewlines) == branchName else {
+          state.dropPendingCustomization(repositoryID: repositoryID, branchName: branchName)
+          return .none
+        }
         if let duplicateMessage {
           state.worktreeCreationPrompt?.validationMessage = duplicateMessage
-          // Async-validation duplicate rejection. Same drop reasoning as the sync path.
+          state.worktreeCreationPrompt?.canReuseExistingBranch = canReuseBranch
+          state.worktreeCreationPrompt?.reuseExistingBranch = false
           state.dropPendingCustomization(repositoryID: repositoryID, branchName: branchName)
           return .none
         }
@@ -4560,6 +4618,7 @@ struct RepositoriesFeature {
             upstream: upstream,
             fetchOrigin: fetchOrigin,
             placement: placement,
+            reuseExistingBranch: reuseExistingBranch,
             pendingID: parked?.pendingID,
             background: parked?.background ?? false,
             pin: parked?.pin ?? false
@@ -5422,14 +5481,15 @@ struct RepositoriesFeature {
   }
 
   /// Cancelled mid-flight but the add ran to completion: delete the
-  /// materialized worktree (branch included) instead of adopting it.
+  /// materialized worktree (and the branch, unless it was reused) instead of adopting it.
   private func deleteCancelledCreation(
     _ worktree: Worktree,
     target: WorktreeCreationCleanupTarget,
     permit: LicenseCreationPermit?
   ) -> Effect<Action> {
     .run { send in
-      let problems = await removeCreatedWorktree(worktree, permit: permit, send: send)
+      let problems = await removeCreatedWorktree(
+        worktree, deleteBranch: !target.reusesBranch, permit: permit, send: send)
       await Self.finishCreationCleanup(of: target, problems: problems, failureMessage: nil, send: send)
     }
   }
@@ -5502,7 +5562,7 @@ struct RepositoriesFeature {
       if let permit { await licenseClient.cancelCreation(permit) }
       return problems
     }
-    return await removeCreatedWorktree(worktree, permit: permit, send: send)
+    return await removeCreatedWorktree(worktree, deleteBranch: !target.reusesBranch, permit: permit, send: send)
   }
 
   /// `git worktree add -b` keeps the new branch when checkout fails. Delete it only while it still
@@ -5513,7 +5573,7 @@ struct RepositoriesFeature {
     client: GitClientDependency,
     root: URL
   ) async -> [String] {
-    guard let baseCommit = target.baseCommit else { return [] }
+    guard !target.reusesBranch, let baseCommit = target.baseCommit else { return [] }
     let branchName = target.branchName
     if let checkout = registered.first(where: { $0.name.lowercased() == branchName.lowercased() }) {
       let checkoutPath = checkout.workingDirectory.path(percentEncoded: false)
@@ -5578,12 +5638,13 @@ struct RepositoriesFeature {
   /// Removes a worktree this creation made and settles its permit, returning any problems.
   private func removeCreatedWorktree(
     _ worktree: Worktree,
+    deleteBranch: Bool,
     permit: LicenseCreationPermit?,
     send: Send<Action>
   ) async -> [String] {
     var problems: [String] = []
     do {
-      _ = try await gitClient(for: worktree).removeWorktree(worktree, true)
+      _ = try await gitClient(for: worktree).removeWorktree(worktree, deleteBranch)
     } catch {
       problems.append(error.localizedDescription)
     }

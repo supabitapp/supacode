@@ -67,6 +67,38 @@ struct GitClientSupacodeLockTests {
     #expect(reason.trimmingCharacters(in: .whitespacesAndNewlines) == "user-set")
   }
 
+  @Test func checkingOutAnUnusedBranchLocksTheNewWorktree() async throws {
+    let fixture = try await GitWorktreeFixture()
+    defer { fixture.cleanup() }
+    try await GitWorktreeFixture.git(["-C", fixture.workURL.path(percentEncoded: false), "branch", "unused"])
+
+    for try await _ in GitClient().createWorktreeStream(
+      named: "unused", in: fixture.workURL, baseDirectory: fixture.containerURL,
+      copyFiles: (ignored: false, untracked: false), baseRef: "refs/heads/unused",
+      directoryOverride: fixture.containerURL.appending(path: "unused")
+    ) {}
+
+    let lockFile = fixture.adminDirectory(for: "unused").appending(path: "locked")
+    let reason = try String(contentsOf: lockFile, encoding: .utf8)
+    #expect(GitClient.parseSupacodeLockMetadata(from: reason)?.owner == GitClient.supacodeLockOwner)
+  }
+
+  @Test func switchingToAnExistingCheckoutPreservesItsLock() async throws {
+    let fixture = try await GitWorktreeFixture()
+    defer { fixture.cleanup() }
+    try await fixture.addLinkedWorktree(named: "existing")
+    let lockFile = fixture.adminDirectory(for: "existing").appending(path: "locked")
+    try "user-set".write(to: lockFile, atomically: true, encoding: .utf8)
+
+    for try await _ in GitClient().createWorktreeStream(
+      named: "existing", in: fixture.workURL, baseDirectory: fixture.containerURL,
+      copyFiles: (ignored: false, untracked: false), baseRef: "refs/heads/existing",
+      directoryOverride: fixture.containerURL.appending(path: "requested")
+    ) {}
+
+    #expect(try String(contentsOf: lockFile, encoding: .utf8) == "user-set")
+  }
+
   @Test func reconcileDoesNotLockBrokenGitdirWorktree() async throws {
     let fixture = try await GitWorktreeFixture()
     defer { fixture.cleanup() }

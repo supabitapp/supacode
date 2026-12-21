@@ -186,7 +186,7 @@ supacode surface list …    # Deprecated: use `supacode tab list`.
 ```
 supacode repo list                                                     # List repository IDs.
 supacode repo open <path>                                              # Open repository.
-supacode repo worktree-new [-r <id>] [--branch <name>] [--base <ref>] [--upstream <ref> | --no-upstream] [--fetch] [--name <folder>] [--location <dir>] [--pin] [--background]  # Create worktree (prints the new worktree ID to stdout; --upstream sets the new branch's tracking branch, --no-upstream clears it; --pin pins it as soon as creation starts, local repositories only).
+supacode repo worktree-new [-r <id>] [--branch <name>] [--base <ref>] [--upstream <ref> | --no-upstream] [--fetch] [--name <folder>] [--location <dir>] [--pin] [--reuse-existing-branch] [--background]  # Create worktree (prints the new worktree ID to stdout; --upstream sets the new branch's tracking branch, --no-upstream clears it; --pin pins it as soon as creation starts, local repositories only; --reuse-existing-branch requires an existing, unused local --branch in a local repository).
 ```
 
 ### Settings
@@ -252,6 +252,7 @@ action that would otherwise focus its target (`tab new`, `tab send`,
 | `--ratio` | - | - | The pane's share (0.1 to 0.9) of the nearest split along `--direction`'s axis for `pane resize`. Replaces `--amount`. |
 | `--id` | `-n` | random | UUID for a new tab. |
 | `--focused` | `-f` | - | Print only the focused item in `list` commands. |
+| `--reuse-existing-branch` | - | - | For `repo worktree-new`, `--branch` must name an existing local branch that no worktree has checked out. Local repositories only. Reuse keeps the current commit and tracking and ignores `--base`, `--fetch`, `--upstream` and `--no-upstream`. Deleting the worktree also deletes the branch by default. |
 | `--background` | - | - | Do not move the selection or focus; see Background Mode. |
 | `--surface` | `-s` | `$SUPACODE_SURFACE_ID` | Deprecated. Surface UUID for the deprecated `surface` commands. |
 | `--timeout` | - | app default | Seconds to wait for the app's response; `0` waits indefinitely. |

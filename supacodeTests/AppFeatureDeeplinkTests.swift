@@ -2887,6 +2887,60 @@ struct AppFeatureDeeplinkTests {
     #expect(observedSetUpstream.value?.root == URL(fileURLWithPath: "/tmp/repo"))
   }
 
+  @Test(.dependencies, arguments: [nil, "", "  "])
+  func repoWorktreeReuseNeverGeneratesABranchName(_ branch: String?) async {
+    let store = makeStore(worktree: makeWorktree())
+    await store.send(
+      .deeplink(
+        .repoWorktreeNew(
+          repositoryID: "/tmp/repo", branch: branch, baseRef: nil, fetchOrigin: false,
+          worktreeName: nil, worktreePath: nil, reuseExistingBranch: true)))
+    await store.finish()
+    #expect(store.state.alert?.title == TextState("Branch name required"))
+    #expect(store.state.repositories.pendingWorktrees.isEmpty)
+  }
+
+  @Test(.dependencies) func repoWorktreeNewThreadsReuseExistingBranch() async {
+    let worktree = makeWorktree()
+    let classifiedBranch = LockIsolated<String?>(nil)
+    let store = TestStore(
+      initialState: AppFeature.State(
+        repositories: makeRepositoriesState(worktree: worktree),
+        settings: SettingsFeature.State()
+      )
+    ) {
+      AppFeature()
+    } withDependencies: {
+      $0.uuid = .incrementing
+      $0.gitClient.localBranchNames = { _ in ["feature-x"] }
+      $0.gitClient.isValidBranchName = { _, _ in true }
+      $0.gitClient.branchAvailability = { branch, _ in
+        classifiedBranch.setValue(branch)
+        return .checkedOut("/tmp/elsewhere/feature-x")
+      }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .deeplink(
+        .repoWorktreeNew(
+          repositoryID: "/tmp/repo",
+          branch: "feature-x",
+          baseRef: nil,
+          fetchOrigin: false,
+          worktreeName: nil,
+          worktreePath: nil,
+          reuseExistingBranch: true
+        )
+      )
+    )
+    await store.receive(\.repositories.createRandomWorktreeFailed)
+    await store.finish()
+
+    #expect(classifiedBranch.value == "feature-x")
+    #expect(store.state.repositories.alert?.title == TextState("Branch already checked out"))
+  }
+
   @Test(.dependencies) func repoWorktreeNewWithDeadUpstreamFailsBeforeCreation() async {
     let worktree = makeWorktree()
     let streamStarted = LockIsolated(false)

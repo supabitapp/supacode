@@ -36,6 +36,14 @@ struct DeeplinkContractCLITests {
     #expect(DeeplinkClient.liveValue.parse(url) == row.deeplink, "\(url)")
   }
 
+  @Test(arguments: [[], ["--branch", ""], ["--branch", "  "]])
+  func worktreeReuseRequiresBranch(_ arguments: [String]) async throws {
+    let run = try await BundledCLI.run(
+      arguments: ["repo", "worktree-new", "--reuse-existing-branch"] + arguments, environment: [:])
+    #expect(run.exitCode != 0)
+    #expect(run.standardError.contains("--reuse-existing-branch requires --branch"))
+  }
+
   @Test(.timeLimit(.minutes(3)))
   func everyCommandIsInTheContractOrExempt() async throws {
     let help = try await BundledCLI.run(arguments: ["--experimental-dump-help"], environment: [:]).succeeding()
@@ -211,6 +219,13 @@ nonisolated enum DeeplinkContract {
         background: true,
         pin: true
       )
+    ),
+    Row(
+      "repo worktree-new",
+      repositoryFlag + ["--branch", "feat/x", "--reuse-existing-branch"],
+      .repoWorktreeNew(
+        repositoryID: repositoryID, branch: "feat/x", baseRef: nil, fetchOrigin: false,
+        worktreeName: nil, worktreePath: nil, reuseExistingBranch: true)
     ),
     Row(
       "repo worktree-new",

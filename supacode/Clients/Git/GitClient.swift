@@ -13,6 +13,7 @@ enum GitOperation: String {
   case gitCommonDir = "git_common_dir"
   case repoIsBare = "repo_is_bare"
   case branchNames = "branch_names"
+  case branchAvailability = "branch_availability"
   case branchNameValidation = "branch_name_validation"
   case branchRefs = "branch_refs"
   case defaultRemoteBranchRef = "default_remote_branch_ref"
@@ -501,6 +502,36 @@ struct GitClient {
     return names
   }
 
+  nonisolated func branchAvailability(_ branch: String, for repoRoot: URL) async throws -> GitBranchAvailability {
+    let output = try await runGit(
+      operation: .branchAvailability,
+      arguments: [
+        "-C",
+        repoRoot.path(percentEncoded: false),
+        "for-each-ref",
+        "--format=%(refname):%(worktreepath)",
+        "refs/heads/\(branch)",
+      ]
+    )
+    let availability = Self.parseBranchAvailability(output, branch: branch)
+    guard case .checkedOut(let path) = availability,
+      WorktreeCreationPreflight.isSameDirectory(URL(filePath: path), repoRoot),
+      try await isBareRepository(for: repoRoot)
+    else { return availability }
+    let checkouts = try await gitWorktrees(for: repoRoot)
+    guard let checkout = checkouts.first(where: { $0.isAttached && $0.name == branch }) else { return .reusable }
+    return .checkedOut(checkout.workingDirectory.path(percentEncoded: false))
+  }
+
+  nonisolated static func parseBranchAvailability(_ output: String, branch: String) -> GitBranchAvailability {
+    let prefix = "refs/heads/\(branch):"
+    for line in output.split(whereSeparator: \.isNewline) where line.hasPrefix(prefix) {
+      let worktreePath = String(line.dropFirst(prefix.count))
+      return worktreePath.isEmpty ? .reusable : .checkedOut(worktreePath)
+    }
+    return .absent
+  }
+
   // Failures (collision, invalid ref, missing source) surface as
   // `GitClientError.commandFailed` so the caller can map stderr.
   nonisolated func renameBranch(
@@ -849,7 +880,9 @@ struct GitClient {
                   detail: detail,
                   createdAt: createdAt
                 )
-                if let adminDir = Self.adminDirectory(forWorktreeAt: worktreeURL) {
+                if output.stderr.contains("Preparing worktree ("),
+                  let adminDir = Self.adminDirectory(forWorktreeAt: worktreeURL)
+                {
                   Self.writeSupacodeLock(at: adminDir)
                 }
                 continuation.yield(.finished(worktree))

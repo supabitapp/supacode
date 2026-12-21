@@ -259,6 +259,142 @@ struct RepositoriesFeatureCreationDataLossTests {
     #expect(try await !branchExists("feature", in: sandbox))
   }
 
+  private func makeUnusedBranch(in sandbox: Sandbox) async throws -> String {
+    let repoPath = sandbox.repoURL.path(percentEncoded: false)
+    try await Sandbox.git(["-C", repoPath, "switch", "-c", "existing"])
+    try await Sandbox.git(["-C", repoPath, "commit", "--allow-empty", "-m", "work"])
+    try await Sandbox.git(["-C", repoPath, "switch", "main"])
+    return try await Sandbox.git(["-C", repoPath, "rev-parse", "existing"])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private func sendReuse(_ store: TestStoreOf<RepositoriesFeature>, sandbox: Sandbox, pendingID: Worktree.ID? = nil)
+    async
+  {
+    await store.send(
+      .createWorktreeInRepository(
+        repositoryID: RepositoryID(sandbox.repoURL.path(percentEncoded: false)),
+        nameSource: .explicit("existing"),
+        baseRefSource: .repositorySetting,
+        fetchOrigin: false,
+        reuseExistingBranch: true,
+        pendingID: pendingID
+      )
+    )
+  }
+
+  @Test(.dependencies) func reusedBranchIsCheckedOutAndOwned() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.cleanup() }
+    useSandboxBase(sandbox)
+    let tip = try await makeUnusedBranch(in: sandbox)
+    try await Sandbox.git([
+      "-C", sandbox.repoURL.path(percentEncoded: false), "branch", "--set-upstream-to=main", "existing",
+    ])
+    let store = makeStore(
+      sandbox: sandbox,
+      worktrees: [makeWorktree(at: sandbox.repoURL, branch: "main", sandbox: sandbox)]
+    )
+
+    await sendReuse(store, sandbox: sandbox)
+    await store.receive(
+      { action in
+        guard case .createRandomWorktreeSucceeded(_, _, _, .created) = action else { return false }
+        return true
+      },
+      timeout: .seconds(60)
+    )
+    await store.finish(timeout: .seconds(60))
+
+    let created = sandbox.baseDirectory.appending(path: "existing", directoryHint: .isDirectory)
+    let createdPath = created.path(percentEncoded: false)
+    let head = try await Sandbox.git(["-C", createdPath, "rev-parse", "--abbrev-ref", "HEAD"])
+    #expect(head.trimmingCharacters(in: .whitespacesAndNewlines) == "existing")
+    let commit = try await Sandbox.git(["-C", createdPath, "rev-parse", "HEAD"])
+    #expect(commit.trimmingCharacters(in: .whitespacesAndNewlines) == tip)
+    let upstream = try await Sandbox.git(["-C", createdPath, "rev-parse", "--symbolic-full-name", "@{upstream}"])
+    #expect(upstream.trimmingCharacters(in: .whitespacesAndNewlines) == "refs/heads/main")
+  }
+
+  @Test(.dependencies) func cancelledReuseRemovesTheWorktreeButKeepsTheBranch() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.cleanup() }
+    useSandboxBase(sandbox)
+    let tip = try await makeUnusedBranch(in: sandbox)
+    let store = makeStore(
+      sandbox: sandbox,
+      worktrees: [makeWorktree(at: sandbox.repoURL, branch: "main", sandbox: sandbox)]
+    )
+    let pendingID = WorktreeID("\(WorktreeID.pendingPrefix)reuse-cancel")
+
+    await sendReuse(store, sandbox: sandbox, pendingID: pendingID)
+    await store.send(.cancelPendingWorktree(pendingID))
+    await store.receive(\.createRandomWorktreeSucceeded, timeout: .seconds(60))
+    await store.finish(timeout: .seconds(60))
+
+    let created = sandbox.baseDirectory.appending(path: "existing", directoryHint: .isDirectory)
+    #expect(!FileManager.default.fileExists(atPath: created.path(percentEncoded: false)))
+    let branchTip = try await Sandbox.git(["-C", sandbox.repoURL.path(percentEncoded: false), "rev-parse", "existing"])
+    #expect(branchTip.trimmingCharacters(in: .whitespacesAndNewlines) == tip)
+  }
+
+  @Test(.dependencies) func failedReuseAfterWorktreeAddKeepsTheBranch() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.cleanup() }
+    useSandboxBase(sandbox)
+    let tip = try await makeUnusedBranch(in: sandbox)
+    let hook = sandbox.repoURL.appending(path: ".git/hooks/post-checkout")
+    try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+    let store = makeStore(
+      sandbox: sandbox,
+      worktrees: [makeWorktree(at: sandbox.repoURL, branch: "main", sandbox: sandbox)]
+    )
+
+    await sendReuse(store, sandbox: sandbox)
+    await store.receive(\.createRandomWorktreeFailed, timeout: .seconds(60))
+    await store.finish(timeout: .seconds(60))
+
+    let created = sandbox.baseDirectory.appending(path: "existing", directoryHint: .isDirectory)
+    #expect(!FileManager.default.fileExists(atPath: created.path(percentEncoded: false)))
+    let branchTip = try await Sandbox.git(["-C", sandbox.repoURL.path(percentEncoded: false), "rev-parse", "existing"])
+    #expect(branchTip.trimmingCharacters(in: .whitespacesAndNewlines) == tip)
+  }
+
+  @Test func branchAvailabilityClassifiesRealBranches() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.cleanup() }
+    let repoPath = sandbox.repoURL.path(percentEncoded: false)
+    try await Sandbox.git(["-C", repoPath, "branch", "unused"])
+    try await Sandbox.git([
+      "-C", repoPath, "worktree", "add", "-b", "busy", sandbox.root.appending(path: "busy").path(percentEncoded: false),
+    ])
+    let client = GitClient()
+
+    #expect(try await client.branchAvailability("unused", for: sandbox.repoURL) == .reusable)
+    #expect(try await client.branchAvailability("missing", for: sandbox.repoURL) == .absent)
+    func expectCheckout(_ branch: String, in repository: URL, at expected: URL) async throws {
+      let availability = try await client.branchAvailability(branch, for: repository)
+      guard case .checkedOut(let path) = availability else {
+        Issue.record("Expected \(branch) to be checked out, got \(availability)")
+        return
+      }
+      #expect(WorktreeCreationPreflight.isSameDirectory(URL(filePath: path), expected))
+    }
+    try await expectCheckout("busy", in: sandbox.repoURL, at: sandbox.root.appending(path: "busy"))
+    try await expectCheckout("main", in: sandbox.repoURL, at: sandbox.repoURL)
+
+    let bare = sandbox.root.appending(path: "bare.git")
+    try await Sandbox.git(["clone", "--bare", repoPath, bare.path(percentEncoded: false)])
+    #expect(try await client.branchAvailability("main", for: bare) == .reusable)
+    let linked = sandbox.root.appending(path: "linked")
+    try await Sandbox.git([
+      "-C", bare.path(percentEncoded: false), "worktree", "add", linked.path(percentEncoded: false), "main",
+    ])
+    try await expectCheckout("main", in: bare, at: linked)
+  }
+
   @Test func localBranchNamesKeepsBranchShadowedByTag() async throws {
     let sandbox = try await Sandbox()
     defer { sandbox.cleanup() }

@@ -481,6 +481,10 @@ private nonisolated enum DeeplinkParser {
       return nil
     }
     let branch = queryItems.first(where: { $0.name == "branch" })?.value
+    let reuseExistingBranch = parseBoolFlag("reuse-existing-branch", from: queryItems)
+    if reuseExistingBranch, (branch ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return nil
+    }
     let baseRef = queryItems.first(where: { $0.name == "base" })?.value
     // `upstream=` (empty) is meaningful ("no upstream"), so keep the raw value;
     // a bare `upstream` key with no `=` has a nil value and counts as omitted.
@@ -498,6 +502,7 @@ private nonisolated enum DeeplinkParser {
       worktreePath: worktreePath,
       background: parseBoolFlag("background", from: queryItems),
       pin: parseBoolFlag("pin", from: queryItems),
+      reuseExistingBranch: reuseExistingBranch,
     )
   }
 }

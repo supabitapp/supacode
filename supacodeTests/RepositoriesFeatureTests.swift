@@ -4359,6 +4359,7 @@ struct RepositoriesFeatureTests {
     await store.send(.createRandomWorktreeInRepository(repository.id, pin: true))
     #expect(store.state.parkedWorktreeRequests[repository.id]?.pin == true)
     await store.receive(\.promptedWorktreeCreationDataLoaded)
+    await store.send(.worktreeCreationPrompt(.presented(.set(\.branchName, "feature-x"))))
     await store.send(
       .promptedWorktreeCreationChecked(
         repositoryID: repository.id,

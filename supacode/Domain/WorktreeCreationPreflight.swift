@@ -8,6 +8,12 @@ nonisolated enum WorktreeTargetState: Equatable, Sendable {
   case occupied
 }
 
+nonisolated enum GitBranchAvailability: Equatable, Sendable {
+  case absent
+  case reusable
+  case checkedOut(String)
+}
+
 /// The branch and directory a failed creation may reap, and only if git registered them as a pair.
 nonisolated struct WorktreeCreationCleanupTarget: Equatable, Sendable {
   let branchName: String
@@ -16,12 +22,12 @@ nonisolated struct WorktreeCreationCleanupTarget: Equatable, Sendable {
   let directoryPreexisted: Bool
   /// The commit `wt` branches from; a leftover branch must still point there to be deleted.
   var baseCommit: String?
-  /// Git started `worktree add -b` for this branch; nothing is reaped without it.
   var startedWorktreeAdd = false
+  var reusesBranch = false
 
-  /// Whether `line` is git's `worktree add -b` announcement for this branch (stderr, `LC_ALL=C`).
   func isWorktreeAddAnnouncement(_ line: String) -> Bool {
-    line.trimmingCharacters(in: .whitespacesAndNewlines) == "Preparing worktree (new branch '\(branchName)')"
+    let announcement = reusesBranch ? "checking out '\(branchName)'" : "new branch '\(branchName)'"
+    return line.trimmingCharacters(in: .whitespacesAndNewlines) == "Preparing worktree (\(announcement))"
   }
 }
 
@@ -36,14 +42,16 @@ nonisolated enum WorktreeCreationOwnership: Equatable, Sendable {
 nonisolated enum WorktreeCreationPreflight {
   /// Names a new branch can't take, in any case.
   struct TakenNames: Equatable, Sendable {
-    /// Branches and in-flight creations, which also reserve their ref namespace.
     var branches: Set<String>
     /// Worktree display names (a detached worktree's folder leaf), matched exactly.
     var worktrees: Set<String> = []
+    var inFlight: Set<String> = []
   }
 
   enum Rejection: Error, Equatable, Sendable {
     case nameTaken
+    case branchCheckedOut(worktreePath: String)
+    case branchNotFound(String)
     case namespaceConflict(branch: String)
     case folderOccupied(URL)
     case insideWorktree(URL, worktreeName: String)
@@ -51,6 +59,8 @@ nonisolated enum WorktreeCreationPreflight {
     var title: String {
       switch self {
       case .nameTaken: "Branch name already exists"
+      case .branchCheckedOut: "Branch already checked out"
+      case .branchNotFound: "Local branch not found"
       case .namespaceConflict: "Branch name conflicts with an existing branch"
       case .folderOccupied: "Worktree folder already exists"
       case .insideWorktree: "Worktree folder is inside another worktree"
@@ -61,6 +71,11 @@ nonisolated enum WorktreeCreationPreflight {
       switch self {
       case .nameTaken:
         "Choose a different branch name and try again."
+      case .branchCheckedOut(let worktreePath):
+        "It's checked out at '\(worktreePath)', and git allows one checkout per branch. "
+          + "Open that worktree, or choose a different branch name."
+      case .branchNotFound(let name):
+        "No local branch named '\(name)' exists. Choose an existing local branch."
       case .namespaceConflict(let branch):
         "Git can't create this branch while '\(branch)' exists, since one would have to be "
           + "a folder of the other. Choose a different branch name."
@@ -79,13 +94,23 @@ nonisolated enum WorktreeCreationPreflight {
     targetDirectory: URL,
     targetState: WorktreeTargetState,
     takenNames: TakenNames,
-    worktrees: [Worktree]
+    worktrees: [Worktree],
+    existingBranch: GitBranchAvailability? = nil
   ) -> Result<WorktreeCreationCleanupTarget, Rejection> {
+    if existingBranch == .absent {
+      return .failure(.branchNotFound(branchName))
+    }
+    if case .checkedOut(let worktreePath) = existingBranch {
+      return .failure(.branchCheckedOut(worktreePath: worktreePath))
+    }
+    let reusesBranch = existingBranch == .reusable
     let lowercasedName = branchName.lowercased()
-    for taken in takenNames.branches.union(takenNames.worktrees) where taken.lowercased() == lowercasedName {
+    let blockingNames = takenNames.worktrees.union(takenNames.inFlight)
+      .union(reusesBranch ? [] : takenNames.branches)
+    for taken in blockingNames where taken.lowercased() == lowercasedName {
       return .failure(.nameTaken)
     }
-    if let conflict = conflictingBranch(for: branchName, among: takenNames.branches) {
+    if let conflict = conflictingBranch(for: branchName, among: takenNames.branches.union(takenNames.inFlight)) {
       return .failure(.namespaceConflict(branch: conflict))
     }
     if targetState == .occupied {
@@ -98,7 +123,8 @@ nonisolated enum WorktreeCreationPreflight {
       WorktreeCreationCleanupTarget(
         branchName: branchName,
         directory: targetDirectory,
-        directoryPreexisted: targetState == .emptyDirectory
+        directoryPreexisted: targetState == .emptyDirectory,
+        reusesBranch: reusesBranch
       )
     )
   }

@@ -38,7 +38,7 @@ struct WorktreeCreationPromptParentTests {
       defaultBranch: "main",
       remoteNames: [],
       branchMenu: nil,
-      branchName: "",
+      branchName: "feature/x",
       selectedBaseRef: nil,
       fetchOrigin: false,
       defaultWorktreeBaseDirectory: "/tmp/create-wt-repo/.worktrees",
@@ -320,12 +320,151 @@ struct WorktreeCreationPromptParentTests {
     }
   }
 
-  @Test func immediateDuplicateInStartPromptedClearsPendingCustomization() async {
+  @Test func unusedDuplicateOffersReuseAndDropsPendingCustomization() async {
+    let customization = PendingWorktree.Customization(title: "Mine", color: .blue)
+    let store = TestStore(initialState: makeStateWithPrompt(pendingFor: ["feature/x": customization])) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.gitClient.localBranchNames = { _ in ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in .reusable }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .startPromptedWorktreeCreation(
+        repositoryID: repoID,
+        branchName: "feature/x",
+        baseRef: nil,
+        fetchOrigin: false,
+        placement: WorktreePlacementOverride(name: nil, path: nil)
+      )
+    )
+    await store.receive(\.promptedWorktreeCreationChecked) {
+      $0.worktreeCreationPrompt?.isValidating = false
+      $0.worktreeCreationPrompt?.validationMessage =
+        "Branch already exists. Turn on Reuse existing branch to check it out."
+      $0.worktreeCreationPrompt?.canReuseExistingBranch = true
+      $0.pendingCreationCustomizations.removeValue(forKey: self.repoID)
+    }
+  }
+
+  @Test func editingBranchDuringValidationDiscardsThePreviousResult() async {
+    var state = makeStateWithPrompt(pendingFor: ["feature/x": .init(title: "Old", color: .blue)])
+    state.worktreeCreationPrompt?.isValidating = true
+    let store = makeStore(initialState: state)
+    await store.send(.worktreeCreationPrompt(.presented(.set(\.branchName, "feature/y"))))
+    await store.send(
+      .promptedWorktreeCreationChecked(
+        repositoryID: repoID, branchName: "feature/x", baseRef: nil, fetchOrigin: false,
+        placement: WorktreePlacementOverride(), duplicateMessage: "Branch already exists.", canReuseBranch: true))
+
+    #expect(store.state.worktreeCreationPrompt?.branchName == "feature/y")
+    #expect(store.state.worktreeCreationPrompt?.isValidating == false)
+    #expect(store.state.worktreeCreationPrompt?.validationMessage == nil)
+    #expect(store.state.worktreeCreationPrompt?.canReuseExistingBranch == false)
+    #expect(store.state.pendingCreationCustomizations[repoID] == nil)
+  }
+
+  @Test(arguments: [GitBranchAvailability.checkedOut("/tmp/elsewhere/feature-x"), .absent])
+  func resubmittingAnUnavailableBranchWithdrawsReuse(_ availability: GitBranchAvailability) async {
+    var state = makeStateWithPrompt()
+    state.worktreeCreationPrompt?.canReuseExistingBranch = true
+    state.worktreeCreationPrompt?.reuseExistingBranch = true
+    let store = TestStore(initialState: state) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.gitClient.localBranchNames = { _ in availability == .absent ? [] : ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in availability }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .startPromptedWorktreeCreation(
+        repositoryID: repoID,
+        branchName: "feature/x",
+        baseRef: nil,
+        fetchOrigin: false,
+        placement: WorktreePlacementOverride(name: nil, path: nil),
+        reuseExistingBranch: true
+      )
+    )
+    await store.receive(\.promptedWorktreeCreationChecked) {
+      $0.worktreeCreationPrompt?.isValidating = false
+      $0.worktreeCreationPrompt?.validationMessage =
+        availability == .absent
+        ? "No local branch named 'feature/x' exists. Choose an existing local branch."
+        : "Branch is already checked out at '/tmp/elsewhere/feature-x'."
+      $0.worktreeCreationPrompt?.canReuseExistingBranch = false
+      $0.worktreeCreationPrompt?.reuseExistingBranch = false
+    }
+  }
+
+  @Test func failedBranchLookupDoesNotReportAMissingBranch() async {
+    let store = TestStore(initialState: makeStateWithPrompt()) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.gitClient.localBranchNames = { _ in ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in throw CancellationError() }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .startPromptedWorktreeCreation(
+        repositoryID: repoID, branchName: "feature/x", baseRef: nil, fetchOrigin: false,
+        placement: WorktreePlacementOverride(), reuseExistingBranch: true))
+    await store.receive(\.promptedWorktreeCreationChecked) {
+      $0.worktreeCreationPrompt?.isValidating = false
+      $0.worktreeCreationPrompt?.validationMessage = "Couldn’t check whether the branch is available. Try again."
+    }
+  }
+
+  @Test func reuseResubmitStartsTheCreationWithReuse() async {
+    let store = TestStore(initialState: makeStateWithPrompt()) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.uuid = .incrementing
+      $0.gitClient.localBranchNames = { _ in ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in .reusable }
+      $0.gitClient.isValidBranchName = { _, _ in false }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .worktreeCreationPrompt(
+        .presented(
+          .delegate(
+            .submit(
+              repositoryID: repoID,
+              branchName: "feature/x",
+              baseRef: nil,
+              upstream: .automatic,
+              fetchOrigin: false,
+              placement: WorktreePlacementOverride(name: nil, path: nil),
+              title: nil,
+              color: nil,
+              reuseExistingBranch: true
+            )
+          )))
+    )
+    await store.receive(\.promptedWorktreeCreationChecked) {
+      $0.worktreeCreationPrompt = nil
+    }
+    await store.receive({ action in
+      action[case: \.createWorktreeInRepository]?.reuseExistingBranch == true
+    })
+    await store.receive(\.createRandomWorktreeFailed)
+    await store.finish()
+  }
+
+  @Test(arguments: [true, false])
+  func immediateDuplicateInStartPromptedClearsPendingCustomization(isAttached: Bool) async {
     // First-pass duplicate check (runs before the async branch-list fetch) is a normal
     // prompt-flow rejection. The pending entry must be cleared.
     var state = makeStateWithPrompt(
       pendingFor: ["feature/x": .init(title: "Stale", color: .blue)]
     )
+    state.worktreeCreationPrompt?.canReuseExistingBranch = true
+    state.worktreeCreationPrompt?.reuseExistingBranch = true
     // Add an existing worktree with the same name so the synchronous check trips.
     let existing = Worktree(
       id: WorktreeID("\(repoID)/feature-x"),
@@ -333,6 +472,7 @@ struct WorktreeCreationPromptParentTests {
       detail: "detail",
       workingDirectory: URL(fileURLWithPath: "\(repoID)/feature-x"),
       repositoryRootURL: URL(fileURLWithPath: repoID.rawValue),
+      isAttached: isAttached,
     )
     let repo = state.repositories[id: repoID]!
     var worktrees = repo.worktrees
@@ -353,10 +493,16 @@ struct WorktreeCreationPromptParentTests {
         baseRef: nil,
         fetchOrigin: false,
         placement: WorktreePlacementOverride(name: nil, path: nil),
+        reuseExistingBranch: true
       )
     ) {
       $0.worktreeCreationPrompt?.isValidating = false
-      $0.worktreeCreationPrompt?.validationMessage = "Branch name already exists."
+      $0.worktreeCreationPrompt?.canReuseExistingBranch = false
+      $0.worktreeCreationPrompt?.reuseExistingBranch = false
+      $0.worktreeCreationPrompt?.validationMessage =
+        isAttached
+        ? "Branch is already checked out at '\(existing.workingDirectory.path(percentEncoded: false))'."
+        : "Branch name already exists."
       $0.pendingCreationCustomizations.removeValue(forKey: self.repoID)
     }
   }

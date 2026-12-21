@@ -580,6 +580,31 @@ struct DeeplinkClientTests {
     )
   }
 
+  @Test func repoWorktreeNewWithReuseExistingBranch() {
+    let repoEncoded = "%2Ftmp%2Frepo"
+    let url = URL(
+      string: "supacode://repo/\(repoEncoded)/worktree/new?branch=feature-x&reuse-existing-branch=true"
+    )!
+    #expect(
+      parse(url)
+        == .repoWorktreeNew(
+          repositoryID: "/tmp/repo",
+          branch: "feature-x",
+          baseRef: nil,
+          fetchOrigin: false,
+          worktreeName: nil,
+          worktreePath: nil,
+          reuseExistingBranch: true
+        )
+    )
+  }
+
+  @Test(arguments: ["", "&branch", "&branch=", "&branch=%20%09"])
+  func repoWorktreeReuseRequiresBranch(_ query: String) {
+    let url = URL(string: "supacode://repo/%2Ftmp%2Frepo/worktree/new?reuse-existing-branch=true\(query)")!
+    #expect(parse(url) == nil)
+  }
+
   @Test func repoWorktreeNewWithUpstream() {
     let repoEncoded = "%2Ftmp%2Frepo"
     let url = URL(

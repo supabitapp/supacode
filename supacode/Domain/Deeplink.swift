@@ -18,7 +18,8 @@ enum Deeplink: Equatable, Sendable {
     worktreeName: String?,
     worktreePath: String?,
     background: Bool = false,
-    pin: Bool = false
+    pin: Bool = false,
+    reuseExistingBranch: Bool = false
   )
   case settings(section: DeeplinkSettingsSection?)
   case settingsRepo(repositoryID: Repository.ID)
