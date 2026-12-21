@@ -145,14 +145,15 @@ struct WorktreeCreationPromptFeature {
 
   var body: some Reducer<State, Action> {
     BindingReducer()
+      .onChange(of: \.branchName) { _, _ in
+        Reduce { state, _ in
+          state.canReuseExistingBranch = false
+          state.reuseExistingBranch = false
+          return .none
+        }
+      }
     Reduce { state, action in
       switch action {
-      case .binding(\.branchName):
-        state.validationMessage = nil
-        state.canReuseExistingBranch = false
-        state.reuseExistingBranch = false
-        return .none
-
       case .binding:
         state.validationMessage = nil
         return .none

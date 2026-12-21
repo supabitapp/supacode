@@ -434,6 +434,7 @@ struct WorktreeCreationPromptFeatureTests {
       WorktreeCreationPromptFeature()
     }
 
+    await store.send(.set(\.branchName, "feature/existing"))
     await store.send(.set(\.branchName, "feature/other")) {
       $0.branchName = "feature/other"
       $0.canReuseExistingBranch = false
