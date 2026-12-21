@@ -399,6 +399,25 @@ struct WorktreeCreationPromptParentTests {
     }
   }
 
+  @Test func failedBranchLookupDoesNotReportAMissingBranch() async {
+    let store = TestStore(initialState: makeStateWithPrompt()) {
+      RepositoriesFeature()
+    } withDependencies: {
+      $0.gitClient.localBranchNames = { _ in ["feature/x"] }
+      $0.gitClient.branchAvailability = { _, _ in throw CancellationError() }
+    }
+    store.exhaustivity = .off
+
+    await store.send(
+      .startPromptedWorktreeCreation(
+        repositoryID: repoID, branchName: "feature/x", baseRef: nil, fetchOrigin: false,
+        placement: WorktreePlacementOverride(), reuseExistingBranch: true))
+    await store.receive(\.promptedWorktreeCreationChecked) {
+      $0.worktreeCreationPrompt?.isValidating = false
+      $0.worktreeCreationPrompt?.validationMessage = "Couldn’t check whether the branch is available. Try again."
+    }
+  }
+
   @Test func reuseResubmitStartsTheCreationWithReuse() async {
     let store = TestStore(initialState: makeStateWithPrompt()) {
       RepositoriesFeature()

@@ -374,16 +374,16 @@ struct RepositoriesFeatureCreationDataLossTests {
 
     #expect(try await client.branchAvailability("unused", for: sandbox.repoURL) == .reusable)
     #expect(try await client.branchAvailability("missing", for: sandbox.repoURL) == .absent)
-    let busy = try await client.branchAvailability("busy", for: sandbox.repoURL)
-    guard case .checkedOut(let path) = busy else {
-      Issue.record("Expected busy to be checked out, got \(busy)")
-      return
+    func expectCheckout(_ branch: String, in repository: URL, at expected: URL) async throws {
+      let availability = try await client.branchAvailability(branch, for: repository)
+      guard case .checkedOut(let path) = availability else {
+        Issue.record("Expected \(branch) to be checked out, got \(availability)")
+        return
+      }
+      #expect(WorktreeCreationPreflight.isSameDirectory(URL(filePath: path), expected))
     }
-    #expect(path.hasSuffix("/busy"))
-    #expect(
-      try await client.branchAvailability("main", for: sandbox.repoURL)
-        == .checkedOut(
-          sandbox.repoURL.resolvingSymlinksInPath().path(percentEncoded: false)))
+    try await expectCheckout("busy", in: sandbox.repoURL, at: sandbox.root.appending(path: "busy"))
+    try await expectCheckout("main", in: sandbox.repoURL, at: sandbox.repoURL)
 
     let bare = sandbox.root.appending(path: "bare.git")
     try await Sandbox.git(["clone", "--bare", repoPath, bare.path(percentEncoded: false)])
@@ -392,10 +392,7 @@ struct RepositoriesFeatureCreationDataLossTests {
     try await Sandbox.git([
       "-C", bare.path(percentEncoded: false), "worktree", "add", linked.path(percentEncoded: false), "main",
     ])
-    #expect(
-      try await client.branchAvailability("main", for: bare)
-        == .checkedOut(
-          linked.resolvingSymlinksInPath().path(percentEncoded: false)))
+    try await expectCheckout("main", in: bare, at: linked)
   }
 
   @Test func localBranchNamesKeepsBranchShadowedByTag() async throws {

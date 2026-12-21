@@ -4546,9 +4546,11 @@ struct RepositoriesFeature {
           var duplicateMessage: String?
           var canReuseBranch = false
           if reuseExistingBranch || localBranchNames.contains(normalizedBranchName) {
-            let availability: GitBranchAvailability =
-              isLocal ? (try? await gitClient.branchAvailability(branchName, rootURL)) ?? .absent : .absent
+            let availability: GitBranchAvailability? =
+              isLocal ? try? await gitClient.branchAvailability(branchName, rootURL) : .absent
             switch availability {
+            case nil:
+              duplicateMessage = "Couldn’t check whether the branch is available. Try again."
             case .reusable:
               canReuseBranch = true
               duplicateMessage =
@@ -4582,8 +4584,6 @@ struct RepositoriesFeature {
         let repositoryID,
         let branchName,
         let baseRef,
-        // The submitted snapshot is authoritative; a prompt mutation racing the
-        // duplicate check must not replace what the user submitted.
         let upstream,
         let fetchOrigin,
         let placement,
