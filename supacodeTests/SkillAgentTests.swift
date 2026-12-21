@@ -12,8 +12,8 @@ struct SkillAgentTests {
   @Test func allCasesByDisplayNameOrdersBySettingsLabel() {
     #expect(
       SkillAgent.allCasesByDisplayName.map(\.displayName) == [
-        "Claude Code", "Codex", "Copilot CLI", "Google Antigravity", "Grok Code", "Hermes",
-        "Kimi Code", "Kiro CLI", "Oh My Pi", "OpenCode", "Pi",
+        "Claude Code", "Codex", "Copilot CLI", "Devin CLI", "Google Antigravity", "Grok Code",
+        "Hermes", "Kimi Code", "Kiro CLI", "Oh My Pi", "OpenCode", "Pi",
       ]
     )
   }
@@ -55,18 +55,17 @@ struct SkillAgentTests {
     }
   }
 
-  @Test func capabilityGridMatchesInstalledHookEvents() {
+  @Test func capabilityGridMatchesReportedEvents() {
     // Constant across every agent.
     for agent in SkillAgent.allCases {
       #expect(agent.supports(.activityBadge))
       #expect(agent.supports(.idleBadge))
       #expect(agent.supports(.skills))
     }
-    // Varying rows, authored from each agent's installed hook events.
     #expect(
       SkillAgent.allCases.filter { $0.supports(.inputNeededBadge) }
-        == [.claude, .copilot, .grok, .kimi, .opencode])
-    #expect(SkillAgent.allCases.filter { $0.supports(.errorDetection) } == [.antigravity, .claude])
+        == [.claude, .copilot, .devin, .grok, .kimi, .opencode])
+    #expect(SkillAgent.allCases.filter { $0.supports(.errorDetection) } == [.antigravity, .claude, .devin])
     #expect(SkillAgent.allCases.filter { $0.supports(.compactionBadge) } == [.claude])
     #expect(SkillAgent.allCases.filter { !$0.supports(.notifications) } == [.opencode])
     #expect(SkillAgent.allCases.filter { !$0.supports(.customFolder) } == [.antigravity, .kiro])
@@ -151,8 +150,7 @@ struct SkillAgentTests {
 
   @Test func relocatableAgentsInstallDirectlyIntoCustomConfigDir() async throws {
     // Every relocatable agent whose install is pure file I/O (no CLI subprocess).
-    let agents: [SkillAgent] = [.claude, .copilot, .grok, .hermes, .kimi, .omp, .pi, .opencode]
-    for agent in agents {
+    for agent in SkillAgent.allCases where agent.supportsCustomConfigFolder {
       let custom = URL(fileURLWithPath: NSTemporaryDirectory())
         .appending(path: "supacode-custom-\(agent.rawValue)-\(UUID().uuidString)", directoryHint: .isDirectory)
       try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)

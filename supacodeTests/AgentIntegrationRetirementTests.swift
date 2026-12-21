@@ -147,16 +147,45 @@ struct AgentIntegrationRetirementTests {
   // MARK: - Factory.
 
   @Test(arguments: SkillAgent.allCases)
-  func programStatusAgentsRetireTheirHooksAndKeepTheirSkills(_ agent: SkillAgent) {
+  func programStatusAgentsInstallOnlySkillsAndRetireAnyLegacyHooks(_ agent: SkillAgent) {
     let integration = AgentIntegrationFactory.make(for: agent, homeDirectoryURL: temporaryDirectory())
 
     if agent.programStatusApp != nil {
       #expect(integration.components.map(\.kind) == [.skills])
-      #expect(integration.retiredComponents.map(\.kind) == [.hooks])
+      let legacyHookAgents: Set<SkillAgent> = [.claude, .codex, .omp, .opencode, .pi]
+      #expect(integration.retiredComponents.map(\.kind) == (legacyHookAgents.contains(agent) ? [.hooks] : []))
     } else {
       #expect(integration.components.map(\.kind) == [.hooks, .skills])
       #expect(integration.retiredComponents.isEmpty)
     }
+  }
+
+  @Test func devinInstallsOnlySkillsAndPreservesUserConfig() async throws {
+    let home = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let directory = home.appending(path: ".config/devin", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let configURL = directory.appending(path: "config.json")
+    let config = Data(
+      #"{"model":"custom","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#.utf8)
+    try config.write(to: configURL)
+    let integration = AgentIntegrationFactory.make(for: .devin, homeDirectoryURL: home)
+    let skills = ["supacode-cli", "supacode-deeplinks"].map {
+      directory.appending(path: "skills/\($0)/SKILL.md").path(percentEncoded: false)
+    }
+
+    #expect(try integration.state() == .notInstalled)
+    for _ in 0..<2 {
+      try await integration.install()
+      #expect(try integration.state() == .installed)
+      #expect(try Data(contentsOf: configURL) == config)
+      for path in skills { #expect(FileManager.default.fileExists(atPath: path)) }
+    }
+
+    try integration.uninstall()
+    #expect(try integration.state() == .notInstalled)
+    #expect(try Data(contentsOf: configURL) == config)
+    for path in skills { #expect(!FileManager.default.fileExists(atPath: path)) }
   }
 
   @Test(arguments: SkillAgent.allCases.filter { $0.programStatusApp != nil })

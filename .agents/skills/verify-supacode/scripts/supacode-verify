@@ -14,7 +14,7 @@ EVIDENCE_ROOT="$REPO/.build/verify-supacode"
 LOCK="/tmp/supacode-verify-$(id -u).lock"
 LEGACY_FILES=(settings.json sidebar.json layouts.json ghostty.config)
 ACCOUNT_HOME="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{print $2}')"
-AGENT_DIRS=(.gemini .claude .codex .copilot .grok .hermes .kimi-code .kiro .omp .config/opencode .pi)
+AGENT_DIRS=(.gemini .claude .codex .copilot .config/devin .grok .hermes .kimi-code .kiro .omp .config/opencode .pi)
 
 die() { echo "supacode-verify: $*" >&2; exit 1; }
 
