@@ -148,7 +148,8 @@ check_agent_files() {
 
 pid_windows() {
   agent-desktop list-windows 2>/dev/null \
-    | jq -r --argjson pid "$PID" '.data[] | select(.pid == $pid) | "\(.id)\t\(.title)"'
+    | jq -r --argjson pid "$PID" --argjson visible "${1:-false}" \
+      '.data[] | select(.pid == $pid and (.visible or ($visible | not))) | "\(.id)\t\(.title)"'
 }
 
 is_main_window() {
@@ -398,7 +399,7 @@ cmd_ax() {
   echo "$EVIDENCE/$name.ax.json"
 }
 
-cmd_windows() { load "$1"; require_alive; pid_windows; }
+cmd_windows() { load "$1"; require_alive; pid_windows true; }
 
 cmd_env() {
   load "$1"

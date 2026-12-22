@@ -24,7 +24,7 @@ Preconditions:
 - **Open a section.** Run `$S cli <run> -- settings worktrees`. Exit `0`. `$S windows <run>` shows a second window titled after the section label, `Worktrees`. Each verb sets the title to its sidebar label: `scripts` is `Global Scripts`, and `forges` and `github` are `Git Forges`.
 - **Inspect.** Run `SW="$($S windows <run> | awk -F'\t' '$2=="Worktrees"{print $1}')"`, then `$S ax <run> settings "$SW"` and `$S shot <run> settings "$SW"`. The sidebar `cell` items are `General`, `Terminal`, `Notifications`, `Worktrees`, `Developer`, `Git Forges`, `Shortcuts`, `Global Scripts`, `License`, and `Updates`, followed by a `Local` heading.
 - **Persist.** In the Worktrees section, find the switch with `agent-desktop find --window-id "$SW" --role switch --name 'Prompt for branch name on creation'` and run `agent-desktop toggle <ref>`. `jq .promptForWorktreeCreation /tmp/sv-<run>/xdg/supacode/config.json` goes from `false` to `true`. Toggle it back.
-- **Repo settings.** Run `$S cli <run> -- settings repo -r "$R"`. The Settings window title becomes `seed-repo`. `settings repo scripts -r "$R"` makes it `seed-repo — Scripts`.
+- **Repo settings.** Run `$S cli <run> -- settings repo -r "$R"`. The Settings window title becomes `seed-repo`. `settings repo scripts -r "$R"` makes it `seed-repo — Scripts`. A plain-folder repository has no General page, so `settings repo -r <folder id>` opens `<name> — Scripts` directly.
 - **Unknown repo.** `$S cli <run> -- settings repo -r /tmp/nope` fails with exit `1` and `Error: The repository could not be found.`, and the main window shows a `Repository not found` alert. Dismiss it as described in `SKILL.md` under Alerts.
 
 ## Gotchas

@@ -4,7 +4,7 @@ A worktree's terminal area holds tabs. Each tab is a Ghostty surface attached to
 
 ## Sub-features
 
-- `tab-new` creates a tab, optionally with a title or a startup command. `--background` creates it without moving focus.
+- `tab-new` creates a tab, optionally with a title (`--title`), a startup command (`-i`), an explicit `--id`, or an anchor pane (`-p`). `--background` creates it without moving focus. `send`, `move`, and `close` take `--background` too.
 - `tab-send` types text into a tab and presses Return.
 - `tab-rename` sets or clears a tab's persistent title.
 - `tab-move` moves a tab into a new split beside its pane (`-d left|right|up|down`).
@@ -42,4 +42,4 @@ Preconditions:
 - zmx session names are `supa-` plus the lowercased tab UUID.
 - `tab new --background` leaves focus where it was, so the window title does not change. Use it only when the journey is about background creation.
 - `tab move` on a tab that is alone in its pane fails with exit `1` (`Its pane has only this tab, or is in window mode, so there is nothing to split off.`) and leaves an alert in the main window. Dismiss it as described in `SKILL.md` under Alerts.
-- `tab new --title " "` fails in the CLI with exit `64`: `--title cannot be blank. Omit it to keep the terminal title.`
+- `tab new --title " "` fails in the CLI with exit `64`: `--title cannot be blank. Omit it to keep the terminal title.` `tab send -i ''` fails with exit `64` (`--input cannot be empty.`), and `tab new --id not-a-uuid` with exit `64` (`--id must be a UUID.`).
