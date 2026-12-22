@@ -106,11 +106,13 @@ Read them with these commands:
 ```bash
 $S ax <run> <name>        # interactive AX tree -> EVIDENCE/<name>.ax.json
 jq -r '.. | objects | select(.name? != null) | "\(.role)\t\(.name)"' "$EVIDENCE/<name>.ax.json"
-$S windows <run>          # "<id><TAB><title>" for every window this run's pid owns
+$S windows <run>          # "<id><TAB><title>" for every visible window this run's pid owns
 $S shot <run> <name> <id> # capture a non-main window, such as Settings
 WID="$($S env <run> | sed -n 's/^WINDOW=//p')"
 agent-desktop click/find/... --window-id "$WID"   # never --app Supacode, which can match the user's app
 ```
+
+Once Settings has opened, the pid also owns an invisible 500×500 window titled `Supacode` with no accessibility element. `windows` leaves it out, so pick windows by title, never by count of all windows.
 
 Tab strip items do not expose names. Read the focused tab's title from the `window` name, and the tab set from `tab list`.
 

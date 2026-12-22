@@ -26,7 +26,8 @@ Preconditions:
 - **List.** Poll `$S cli <run> -- repo list` until it prints two ids, `%2Ftmp%2Fsv-<run>%2Fseed-repo%2F` and `%2Ftmp%2Fsv-<run>%2Fsecond-repo%2F`. `worktree list` then has the second repo's main worktree too.
 - **Sidebar.** Run `$S ax <run> repos`. There are `heading` items `seed-repo` and `second-repo`, each followed by a `treeitem` `main`. Take a screenshot.
 - **Persistence.** `jq .local /tmp/sv-<run>/xdg/supacode/routes.json` lists both roots.
-- **Bad paths.** `repo open sv-relative` fails in the CLI with exit `1` and `Error: Invalid deeplink: …`. `repo open /tmp/sv-<run>/missing` exits `0`, and the main window shows a `Some items couldn't be opened` alert. Dismiss it as described in `SKILL.md` under Alerts.
+- **Plain folder.** `repo open` on a directory that is not a git repository adds it too. `repo list` prints its id, and the sidebar shows it as a `treeitem` named after the folder, with no `heading`.
+- **Bad paths.** `repo open sv-relative` fails in the CLI with exit `1` and `Error: Invalid deeplink: …`. `repo open /tmp/sv-<run>/missing` exits `0`, and the main window shows a `Some items couldn't be opened` alert reading `Supacode couldn't read /tmp/sv-<run>/missing.` Dismiss it as described in `SKILL.md` under Alerts.
 
 ## Gotchas
 
