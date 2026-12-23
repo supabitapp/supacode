@@ -14,7 +14,7 @@ Users add local git repositories (or plain folders) to the sidebar, and each one
 - Choose `Add Remote Repository or Folder...` (`⌘⇧K`).
 - Choose `Clone Repository...`.
 - Run `supacode repo open <abs path>` or `supacode repo list`.
-- Remove a repository with `Remove Repository…` from its section header's `Options` menu or context menu. There is no CLI verb for it.
+- Remove a repository with `Remove Repository…` from its section header's `Options` menu. The header has no context menu. Remove a plain folder with `Remove Folder…` from its row's context menu. There is no CLI verb for either.
 
 ## Driving it with supacode-verify
 
@@ -34,5 +34,5 @@ Preconditions:
 - `repo open` exits `0` as soon as the app accepts the request, before the repository loads. A `repo list` straight after can still print one id. Poll for the second id.
 - `repo open` replies "Supacode is still loading" during the first seconds after launch. Launch already waits for that, but a fresh relaunch needs the same retry.
 - The menu and empty-state paths open a file panel. Driving it needs agent-desktop `--surface sheet` or a dialog, plus permission for physical input. Without that, report those paths as not driven.
-- Removing a repository is not drivable headlessly. The header's `Options` button is not in the AX tree (`agent-desktop find --name Options` finds nothing), and a headless `agent-desktop right-click` on the `heading` is refused (`POLICY_DENIED`). Report both entry points as not driven unless physical input is allowed.
+- Removing a repository or folder is not drivable headlessly. The header's `Options` button is not in the AX tree (`agent-desktop find --name Options` finds nothing), a headless `agent-desktop right-click` on the `heading` is refused (`POLICY_DENIED`), and the folder row's context menu needs the same right-click. Report both entry points as not driven unless physical input is allowed.
 - Remote repositories and cloning need network or SSH hosts. Leave them out unless the change touches them.
