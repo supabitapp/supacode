@@ -43,7 +43,7 @@ Preconditions:
 
 ## Gotchas
 
-- `pin`, `unarchive`, and `repo worktree-new` focus their target unless you pass `--background`, so refocus `$M` before a check that expects it focused.
+- Every worktree command except `appearance` and `tab rename` focuses its target unless you pass `--background`. That includes `pin`, `unpin`, `unarchive`, and `repo worktree-new`, so refocus `$M` before a check that expects it focused.
 - Worktree ids are percent-encoded absolute paths with a trailing `%2F`. Copy them from CLI output.
 - `--status` takes `main|pinned|unpinned|archived`, comma separated. Bare `--status` is an error, and so is combining `--status` with `--not-archived`. `--with-status` prints `<id><TAB><status>`.
 - The option is `--color`, not `--tint`. It takes `red|orange|yellow|green|teal|blue|purple`, `#RRGGBB[AA]`, or `none`. An unknown value fails in the CLI with exit `64`.

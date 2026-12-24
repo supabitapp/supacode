@@ -112,7 +112,7 @@ WID="$($S env <run> | sed -n 's/^WINDOW=//p')"
 agent-desktop click/find/... --window-id "$WID"   # never --app Supacode, which can match the user's app
 ```
 
-Once Settings has opened, the pid also owns an invisible 500×500 window titled `Supacode` with no accessibility element. `windows` leaves it out, so pick windows by title, never by count of all windows.
+Once Settings has opened, the pid also owns an invisible 500×500 window titled `Supacode` with no accessibility element. `windows` leaves it out. A transparent 280×168 window also titled `Supacode`, whose only accessibility element is a `Siri Waveform Orb` button, can appear after an agent-desktop click, and `windows` does list that one. Pick windows by title, never by count.
 
 Tab strip items do not expose names. Read the focused tab's title from the `window` name, and the tab set from `tab list`.
 
