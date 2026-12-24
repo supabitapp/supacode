@@ -13,6 +13,7 @@ Users add local git repositories (or plain folders) to the sidebar, and each one
 - Choose `Open Repository or Folder...` on the empty state, or File › `Add Repository or Folder` › `Add Local Repository or Folder...` (`⌘⇧O`). Both open a file panel.
 - Choose `Add Remote Repository or Folder...` (`⌘⇧K`).
 - Choose `Clone Repository...`.
+- Choose `Local Repository or Folder…`, `Remote Repository or Folder…`, or `Clone Repository…` from the sidebar toolbar's `Add…` menu, the folder-with-plus icon. Its menu button has no accessibility name.
 - Run `supacode repo open <abs path>` or `supacode repo list`.
 - Remove a repository with `Remove Repository…` from its section header's `Options` menu. The header has no context menu. Remove a plain folder with `Remove Folder…` from its row's context menu. There is no CLI verb for either.
 

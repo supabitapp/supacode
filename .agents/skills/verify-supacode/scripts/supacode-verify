@@ -23,7 +23,7 @@ usage() {
 usage: supacode-verify <command> [args]
 
   launch                          start an isolated Debug instance, print RUN_ID
-  relaunch <run>                  quit the instance as a user would and start it again on the same state
+  relaunch <run>                  quit the instance with an AppleScript quit event and start it again on the same state
   journey  <name>                 launch, run journeys/<name>.sh, tear down; exit 0 only if every check passed
   doctor   <run>                  read-only health check of a run
   cli      <run> -- <args>        run the bundled supacode CLI against this run's socket
