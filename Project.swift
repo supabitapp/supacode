@@ -147,6 +147,7 @@ let embedGhosttyResourcesOutputPaths: [Path] = [
 
 let embedRuntimeAssetsInputPaths: [FileListGlob] = [
   "$(SRCROOT)/Resources/git-wt/wt",
+  "$(SRCROOT)/Resources/SupacodeSession-Info.plist",
   "$(SRCROOT)/\(zmxBinaryPath.pathString)",
   "$(SRCROOT)/supacode/Resources/Themes/Supacode Light",
   "$(SRCROOT)/supacode/Resources/Themes/Supacode Dark",
@@ -156,6 +157,7 @@ let embedRuntimeAssetsInputPaths: [FileListGlob] = [
 
 let embedRuntimeAssetsOutputPaths: [Path] = [
   "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/git-wt/wt",
+  "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zmx/SupacodeSession.app",
   "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zmx/zmx",
   "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Supacode Light",
   "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Supacode Dark",

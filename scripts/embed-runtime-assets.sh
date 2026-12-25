@@ -47,8 +47,13 @@ if ! grep -qF 'physical=$(cd "$path" 2>/dev/null && pwd -P)' "${git_wt_destinati
   exit 1
 fi
 chmod +x "${git_wt_destination_dir}/wt"
-/bin/cp -f "${zmx_source}" "${zmx_destination_dir}/zmx"
-chmod +x "${zmx_destination_dir}/zmx"
+session_app="${zmx_destination_dir}/SupacodeSession.app"
+mkdir -p "${session_app}/Contents/MacOS"
+/bin/cp -f "${zmx_source}" "${session_app}/Contents/MacOS/zmx"
+chmod +x "${session_app}/Contents/MacOS/zmx"
+/bin/cp -f "${SRCROOT}/Resources/SupacodeSession-Info.plist" "${session_app}/Contents/Info.plist"
+codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "${session_app}"
+ln -s "SupacodeSession.app/Contents/MacOS/zmx" "${zmx_destination_dir}/zmx"
 /bin/cp -f "${light_theme_source}" "${destination_root}/Supacode Light"
 /bin/cp -f "${dark_theme_source}" "${destination_root}/Supacode Dark"
 /bin/cp -f "${cli_source}" "${bin_destination_dir}/supacode"
