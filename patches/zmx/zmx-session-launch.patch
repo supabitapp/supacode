@@ -1,15 +1,19 @@
 diff --git a/src/loop.zig b/src/loop.zig
 --- a/src/loop.zig
 +++ b/src/loop.zig
-@@ -585,6 +585,7 @@
+@@ -585,6 +585,11 @@
      running: bool = true,
      pid: i32 = undefined,
      command: ?[]const []const u8 = null,
-+    launch: union(enum) { direct, isolated: []const u8, create: daemonize.LaunchContext } = .direct,
++    launch: union(enum) {
++        direct,
++        isolated: struct { app: []const u8, cwd: []const u8 },
++        create: daemonize.LaunchContext,
++    } = .direct,
      /// The session's working directory in OSC 7 form, `file://<host><path>`.
      /// Kept as a URI rather than a path so `zmx list` shows the host, which is
      /// what tells you a session is inside SSH. Points into `cwd_buf` once set,
-@@ -734,6 +735,31 @@
+@@ -734,6 +739,32 @@
              return false;
          }
 
@@ -17,13 +21,14 @@ diff --git a/src/loop.zig b/src/loop.zig
 +            const alloc = std.heap.c_allocator;
 +            var argv: std.ArrayList([]const u8) = .empty;
 +            defer argv.deinit(alloc);
++            const name = std.mem.cutPrefix(u8, sesh_name, socket.getSeshPrefix()) orelse return error.InvalidSessionPrefix;
++            var pid_buf: [10]u8 = undefined;
++            const pid_arg = try std.fmt.bufPrint(&pid_buf, "{d}", .{std.c.getpid()});
 +            var size_buf: [20]u8 = undefined;
 +            const size: u64 = @bitCast(ipc.getTerminalSize(lib_posix.STDOUT_FILENO));
 +            const size_arg = try std.fmt.bufPrint(&size_buf, "{d}", .{size});
-+            try argv.appendSlice(alloc, &.{
-+                "/usr/bin/open", "-W", "-n", "-g", "-j", "-a", self.launch.isolated,
-+                "--args", "create-session", self.cwd_path, size_arg, sesh_name,
-+            });
++            try argv.appendSlice(alloc, &.{ "/usr/bin/open", "-W", "-n", "-g", "-j", "-a", self.launch.isolated.app });
++            try argv.appendSlice(alloc, &.{ "--args", "create-session", pid_arg, self.launch.isolated.cwd, size_arg, name });
 +            if (self.command) |command| try argv.appendSlice(alloc, command);
 +            const result = try std.process.run(alloc, io, .{
 +                .argv = argv.items,
@@ -41,7 +46,7 @@ diff --git a/src/loop.zig b/src/loop.zig
          return self.run(io, dir, sesh_name);
      }
 
-@@ -743,13 +769,14 @@
+@@ -743,13 +774,14 @@
          const log_fd = log.log_system.file.?.handle;
 
          var keep_fds_open = [_]i32{ server_sock_fd, dir.handle, log_fd };
@@ -61,11 +66,12 @@ diff --git a/src/loop.zig b/src/loop.zig
 diff --git a/src/daemonize.zig b/src/daemonize.zig
 --- a/src/daemonize.zig
 +++ b/src/daemonize.zig
-@@ -7,7 +7,13 @@
+@@ -7,7 +7,14 @@
  const log = @import("log.zig");
  const cross = @import("cross.zig");
 
 +pub const LaunchContext = struct {
++    client_pid: std.c.pid_t,
 +    cwd: [:0]const u8,
 +    size: ipc.Resize,
 +};
@@ -75,7 +81,7 @@ diff --git a/src/daemonize.zig b/src/daemonize.zig
      file: [*:0]const u8,
      argv_ptr: [*:null]const ?[*:0]const u8,
  };
-@@ -71,6 +77,12 @@
+@@ -71,6 +78,12 @@
          _ = cross.c.putenv(@constCast("TERM=xterm-256color"));
      }
 
@@ -88,7 +94,16 @@ diff --git a/src/daemonize.zig b/src/daemonize.zig
      const err = lib_posix.execvpeZ(cmd.file, cmd.argv_ptr, std.c.environ);
      std.log.err("execvpe failed: cmd={s} err={s}", .{ cmd.file, @errorName(err) });
      lib_posix.exit(1);
-@@ -187,7 +199,7 @@
+@@ -168,7 +181,7 @@
+ ///                            ▼
+ ///                          DAEMON ✓
+ pub fn daemonize(sesh_name: []const u8, cmd: Cmd, keep_fds_open: []i32) !PtyInfo {
+-    // creates the daemon
++    if (cmd.launch) |launch| try lib_posix.kill(launch.client_pid, @enumFromInt(0));
+     const pid = try lib_posix.fork();
+     assert(pid != -1);
+
+@@ -187,7 +200,7 @@
      _ = try lib_posix.setsid();
 
      // Fetch terminal size before redirecting stdio FDs to /dev/null.
@@ -100,20 +115,21 @@ diff --git a/src/daemonize.zig b/src/daemonize.zig
 diff --git a/src/main.zig b/src/main.zig
 --- a/src/main.zig
 +++ b/src/main.zig
-@@ -154,7 +154,11 @@
+@@ -154,7 +154,12 @@
          const sesh = try socket.getSeshName(gpa, raw_name);
          defer gpa.free(sesh);
          return history(gpa, io, &cfg, sesh, format, scrollback_rows);
 -    } else if (std.mem.eql(u8, cmd, "attach") or std.mem.eql(u8, cmd, "a")) {
 +    } else if (std.mem.eql(u8, cmd, "attach") or std.mem.eql(u8, cmd, "a") or std.mem.eql(u8, cmd, "create-session")) {
 +        const launch: ?@import("daemonize.zig").LaunchContext = if (std.mem.eql(u8, cmd, "create-session")) .{
++            .client_pid = try std.fmt.parseInt(std.c.pid_t, args.next() orelse return error.MissingClient, 10),
 +            .cwd = args.next() orelse return error.MissingDirectory,
 +            .size = @bitCast(try std.fmt.parseInt(u64, args.next() orelse return error.MissingSize, 10)),
 +        } else null;
          var attach_args: std.ArrayList([]const u8) = .empty;
          defer attach_args.deinit(gpa);
          while (args.next()) |arg| {
-@@ -189,8 +193,15 @@
+@@ -189,8 +194,17 @@
          };
          var daemon = Daemon.init(io, &cfg, sesh, socket_path);
          daemon.command = command;
@@ -126,7 +142,21 @@ diff --git a/src/main.zig b/src/main.zig
 +            _ = try daemon.ensureSession(io);
 +            return;
 +        }
-+        if (lib_posix.getenv("SUPACODE_ZMX_SESSION_APP")) |app| daemon.launch = .{ .isolated = app };
++        if (lib_posix.getenv("SUPACODE_ZMX_SESSION_APP")) |app| {
++            daemon.launch = .{ .isolated = .{ .app = app, .cwd = cwd } };
++        }
          std.log.info("socket path={s}", .{daemon.socket_path});
 
          const env_keys = lib_posix.getenv("ZMX_TRACK_ENV") orelse cfg.tracked_envs;
+@@ -1701,6 +1715,11 @@
+                 std.log.info("switching to new session cwd={s}", .{switch_cwd});
+                 target_daemon.setCwd(switch_cwd);
+                 target_daemon.shell = daemon.shell;
++                if (daemon.launch == .isolated) {
++                    const previous = daemon.launch.isolated;
++                    const path = if (target_daemon.cwd_path.len > 0) target_daemon.cwd_path else previous.cwd;
++                    target_daemon.launch = .{ .isolated = .{ .app = previous.app, .cwd = path } };
++                }
+                 return attach(gpa, io, &target_daemon, env_str, null);
+             }
+         },

@@ -131,11 +131,12 @@ struct TerminalSurfaceRecipeTests {
         seed: .init(terminalState: state, worktree: worktree, socketPath: nil, zmxExecutablePath: zmxPath)
       ).environment["SUPACODE_ZMX_SESSION_APP"]
     }
-    let zmxPath = try #require(ZmxClient.live.executableURL()?.path(percentEncoded: false))
+    let zmx = try #require(Bundle.main.url(forResource: "zmx", withExtension: nil, subdirectory: "zmx"))
+    let zmxPath = zmx.path(percentEncoded: false)
     let appPath = try #require(sessionApp(zmxPath: zmxPath))
     let app = try #require(Bundle(path: appPath))
     #expect(app.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true)
-    #expect(app.executableURL?.resolvingSymlinksInPath() == URL(filePath: zmxPath).resolvingSymlinksInPath())
+    #expect(app.executableURL?.resolvingSymlinksInPath() == zmx.resolvingSymlinksInPath())
     #expect(sessionApp(zmxPath: zmxPath, bypass: true) == nil)
     #expect(sessionApp(zmxPath: nil) == nil)
   }
