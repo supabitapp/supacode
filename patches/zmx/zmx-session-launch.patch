@@ -1,0 +1,132 @@
+diff --git a/src/loop.zig b/src/loop.zig
+--- a/src/loop.zig
++++ b/src/loop.zig
+@@ -585,6 +585,7 @@
+     running: bool = true,
+     pid: i32 = undefined,
+     command: ?[]const []const u8 = null,
++    launch: union(enum) { direct, isolated: []const u8, create: daemonize.LaunchContext } = .direct,
+     /// The session's working directory in OSC 7 form, `file://<host><path>`.
+     /// Kept as a URI rather than a path so `zmx list` shows the host, which is
+     /// what tells you a session is inside SSH. Points into `cwd_buf` once set,
+@@ -734,6 +735,31 @@
+             return false;
+         }
+
++        if (self.launch == .isolated) {
++            const alloc = std.heap.c_allocator;
++            var argv: std.ArrayList([]const u8) = .empty;
++            defer argv.deinit(alloc);
++            var size_buf: [20]u8 = undefined;
++            const size: u64 = @bitCast(ipc.getTerminalSize(lib_posix.STDOUT_FILENO));
++            const size_arg = try std.fmt.bufPrint(&size_buf, "{d}", .{size});
++            try argv.appendSlice(alloc, &.{
++                "/usr/bin/open", "-W", "-n", "-g", "-j", "-a", self.launch.isolated,
++                "--args", "create-session", self.cwd_path, size_arg, sesh_name,
++            });
++            if (self.command) |command| try argv.appendSlice(alloc, command);
++            const result = try std.process.run(alloc, io, .{
++                .argv = argv.items,
++                .timeout = .{ .duration = .{ .raw = .fromSeconds(10), .clock = .awake } },
++            });
++            defer alloc.free(result.stdout);
++            defer alloc.free(result.stderr);
++            if (!try socket.sessionExists(io, dir, sesh_name)) {
++                std.log.err("session launch failed session={s}: {s}", .{ sesh_name, result.stderr });
++                return error.SessionLaunchFailed;
++            }
++            return false;
++        }
++
+         return self.run(io, dir, sesh_name);
+     }
+
+@@ -743,13 +769,14 @@
+         const log_fd = log.log_system.file.?.handle;
+
+         var keep_fds_open = [_]i32{ server_sock_fd, dir.handle, log_fd };
+-        const cmd = try daemonize.createCmdZ(self.shell, self.is_task_mode, self.command);
++        var cmd = try daemonize.createCmdZ(self.shell, self.is_task_mode, self.command);
++        if (self.launch == .create) cmd.launch = self.launch.create;
+
+         // `cwd_path` is the decoded path, and is empty when the cwd is on
+         // another host: OSC 7 crosses SSH boundaries, so a session that ssh'd
+         // elsewhere reports a directory that does not exist on this machine.
+         std.log.info("checking pwd={s} path={s}", .{ self.cwd, self.cwd_path });
+-        if (self.cwd_path.len > 0) {
++        if (self.launch != .create and self.cwd_path.len > 0) {
+             const pwd_dir = std.Io.Dir.openDirAbsolute(io, self.cwd_path, .{}) catch |err| blk: {
+                 std.log.warn("failed to open dir={s} err={s}", .{ self.cwd_path, @errorName(err) });
+                 break :blk null;
+diff --git a/src/daemonize.zig b/src/daemonize.zig
+--- a/src/daemonize.zig
++++ b/src/daemonize.zig
+@@ -7,7 +7,13 @@
+ const log = @import("log.zig");
+ const cross = @import("cross.zig");
+
++pub const LaunchContext = struct {
++    cwd: [:0]const u8,
++    size: ipc.Resize,
++};
++
+ const Cmd = struct {
++    launch: ?LaunchContext = null,
+     file: [*:0]const u8,
+     argv_ptr: [*:null]const ?[*:0]const u8,
+ };
+@@ -71,6 +77,12 @@
+         _ = cross.c.putenv(@constCast("TERM=xterm-256color"));
+     }
+
++    if (cmd.launch) |launch| {
++        if (cross.c.chdir(launch.cwd.ptr) != 0) {
++            std.debug.print("Cannot enter working directory: {s}\n", .{launch.cwd});
++            return error.WorkingDirectoryUnavailable;
++        }
++    }
+     const err = lib_posix.execvpeZ(cmd.file, cmd.argv_ptr, std.c.environ);
+     std.log.err("execvpe failed: cmd={s} err={s}", .{ cmd.file, @errorName(err) });
+     lib_posix.exit(1);
+@@ -187,7 +199,7 @@
+     _ = try lib_posix.setsid();
+
+     // Fetch terminal size before redirecting stdio FDs to /dev/null.
+-    const term_size = ipc.getTerminalSize(lib_posix.STDOUT_FILENO);
++    const term_size = if (cmd.launch) |launch| launch.size else ipc.getTerminalSize(lib_posix.STDOUT_FILENO);
+
+     // Redirect stdin/stdout/stderr to /dev/null. The daemon
+     // communicates via its unix socket, not stdio. Without
+diff --git a/src/main.zig b/src/main.zig
+--- a/src/main.zig
++++ b/src/main.zig
+@@ -154,7 +154,11 @@
+         const sesh = try socket.getSeshName(gpa, raw_name);
+         defer gpa.free(sesh);
+         return history(gpa, io, &cfg, sesh, format, scrollback_rows);
+-    } else if (std.mem.eql(u8, cmd, "attach") or std.mem.eql(u8, cmd, "a")) {
++    } else if (std.mem.eql(u8, cmd, "attach") or std.mem.eql(u8, cmd, "a") or std.mem.eql(u8, cmd, "create-session")) {
++        const launch: ?@import("daemonize.zig").LaunchContext = if (std.mem.eql(u8, cmd, "create-session")) .{
++            .cwd = args.next() orelse return error.MissingDirectory,
++            .size = @bitCast(try std.fmt.parseInt(u64, args.next() orelse return error.MissingSize, 10)),
++        } else null;
+         var attach_args: std.ArrayList([]const u8) = .empty;
+         defer attach_args.deinit(gpa);
+         while (args.next()) |arg| {
+@@ -189,8 +193,15 @@
+         };
+         var daemon = Daemon.init(io, &cfg, sesh, socket_path);
+         daemon.command = command;
+-        daemon.setCwd(cwd);
++        daemon.setCwd(if (launch) |context| context.cwd else cwd);
+         daemon.shell = shell_env;
++        if (launch) |context| {
++            _ = cross.c.unsetenv("SUPACODE_ZMX_SESSION_APP");
++            daemon.launch = .{ .create = context };
++            _ = try daemon.ensureSession(io);
++            return;
++        }
++        if (lib_posix.getenv("SUPACODE_ZMX_SESSION_APP")) |app| daemon.launch = .{ .isolated = app };
+         std.log.info("socket path={s}", .{daemon.socket_path});
+
+         const env_keys = lib_posix.getenv("ZMX_TRACK_ENV") orelse cfg.tracked_envs;

@@ -120,6 +120,26 @@ struct TerminalSurfaceRecipeTests {
     #expect(context(of: .split) == GHOSTTY_SURFACE_CONTEXT_SPLIT)
   }
 
+  @Test func onlyPersistentSurfacesUseTheBundledSessionApp() throws {
+    let worktree = Self.makeWorktree()
+    func sessionApp(zmxPath: String?, bypass: Bool = false) -> String? {
+      let state = TerminalContentState(
+        workingDirectory: nil, launch: LaunchOverride(bypassZmx: bypass)
+      )
+      return TerminalSurfaceRecipe.plan(
+        for: Self.makeRequest(state: state),
+        seed: .init(terminalState: state, worktree: worktree, socketPath: nil, zmxExecutablePath: zmxPath)
+      ).environment["SUPACODE_ZMX_SESSION_APP"]
+    }
+    let zmxPath = try #require(ZmxClient.live.executableURL()?.path(percentEncoded: false))
+    let appPath = try #require(sessionApp(zmxPath: zmxPath))
+    let app = try #require(Bundle(path: appPath))
+    #expect(app.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true)
+    #expect(app.executableURL?.resolvingSymlinksInPath() == URL(filePath: zmxPath).resolvingSymlinksInPath())
+    #expect(sessionApp(zmxPath: zmxPath, bypass: true) == nil)
+    #expect(sessionApp(zmxPath: nil) == nil)
+  }
+
   @Test func planPrefersThePersistedWorkingDirectory() {
     let worktree = Self.makeWorktree()
     let persistedState = TerminalContentState(workingDirectory: "/tmp/elsewhere")

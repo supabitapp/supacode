@@ -220,17 +220,22 @@ nonisolated enum TerminalSurfaceRecipe {
       seed.terminalState.frozenGrid != nil
       ? seed.terminalState.frozenGrid?.fontSize
       : (inherited.fontSize ?? seed.fallbackFontSize)
+    var environment = environment(
+      for: seed.worktree,
+      tabID: request.tabID,
+      surfaceID: request.contentID.rawValue,
+      socketPath: seed.socketPath,
+      extraVariables: seed.extraEnvironment
+    )
+    if launch.usesZmx {
+      environment["SUPACODE_ZMX_SESSION_APP"] = Bundle.main.resourceURL?
+        .appending(path: "zmx/SupacodeSession.app", directoryHint: .isDirectory).path(percentEncoded: false)
+    }
     return SurfacePlan(
       command: launch.command,
       initialInput: launch.initialInput,
       commandWrapper: launch.commandWrapper,
-      environment: environment(
-        for: seed.worktree,
-        tabID: request.tabID,
-        surfaceID: request.contentID.rawValue,
-        socketPath: seed.socketPath,
-        extraVariables: seed.extraEnvironment
-      ),
+      environment: environment,
       workingDirectory: workingDirectory,
       fontSize: fontSize,
       context: context,

@@ -22,6 +22,8 @@ Run `$S journey terminal-restore` with no run open. The steps live in `journeys/
 - **Check.** `pane list`, `tab list`, and `$S sessions <run>` print what they printed before the relaunch. Each tab still expands `$SV_MARK` to its own side, and its `stty size` matches the recorded grid.
 - **Proof.** Keep `restore-before.png`, `restore-after.png`, the `grid-*.txt` and `mark-*.txt` files, and `cli.log`.
 
+Run `$S journey session-isolation` to check that two tabs opened in one launch have distinct macOS resource coalitions. The journey verifies both shells are isolated from the app and closing one tab leaves the other shell running with the same PID.
+
 ## Gotchas
 
 - `relaunch` quits with an AppleScript `quit` event, which skips the `Quit Supacode` menu item. The quit confirmation and `Terminate sessions on quit` do not apply on that path: with the setting on, both sessions still survived a relaunch. The menu item needs physical input and has not been driven.
