@@ -217,12 +217,14 @@ export default function Home() {
           <TrackedLink
             href="https://supaterm.com/?utm_source=supacode.sh&utm_medium=referral&utm_content=badge"
             event="supaterm_badge_clicked"
-            className="supacode-reveal mb-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-rule bg-linear-to-b from-white/10 to-white/5 pr-4 pl-2.5 text-xs text-neutral-300 transition-colors hover:border-rule-strong hover:text-foreground sm:text-sm"
+            className="supacode-reveal mb-5 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rule bg-linear-to-b from-white/10 to-white/5 px-2 text-left text-xs text-neutral-300 transition-colors hover:border-rule-strong hover:text-foreground sm:gap-2 sm:pr-4 sm:pl-2.5 sm:text-sm"
           >
             <img src="/supaterm.png" alt="" className="size-6" />
             <span>
-              Try our new app, <strong className="font-semibold text-foreground">Supaterm</strong>{" "}
-              <span aria-hidden="true">↗</span>
+              Prefer a GUI over the terminal?{" "}
+              <strong className="block font-semibold text-foreground sm:inline-block">
+                Try Supaterm <span aria-hidden="true">↗</span>
+              </strong>
             </span>
           </TrackedLink>
           <h1
