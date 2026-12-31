@@ -176,7 +176,7 @@ export default function Home() {
     <main>
       <div className="mx-auto flex min-h-screen max-w-[1200px] flex-col px-6 py-10 md:px-8">
         <nav
-          className="supacode-reveal mb-20 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:mb-28"
+          className="supacode-reveal mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:mb-12"
           style={{ animationDelay: "40ms" }}
         >
           <div className="flex items-center gap-3">
@@ -214,6 +214,17 @@ export default function Home() {
         </nav>
 
         <section className="mb-16 flex flex-col items-center text-center md:mb-24">
+          <TrackedLink
+            href="https://supaterm.com/?utm_source=supacode.sh&utm_medium=referral&utm_content=badge"
+            event="supaterm_badge_clicked"
+            className="supacode-reveal mb-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-rule bg-linear-to-b from-white/10 to-white/5 pr-4 pl-2.5 text-xs text-neutral-300 transition-colors hover:border-rule-strong hover:text-foreground sm:text-sm"
+          >
+            <img src="/supaterm.png" alt="" className="size-6" />
+            <span>
+              Try our new app, <strong className="font-semibold text-foreground">Supaterm</strong>{" "}
+              <span aria-hidden="true">↗</span>
+            </span>
+          </TrackedLink>
           <h1
             className="supacode-reveal max-w-4xl text-4xl font-semibold tracking-tight md:text-6xl lg:text-7xl"
             style={{ animationDelay: "120ms" }}
